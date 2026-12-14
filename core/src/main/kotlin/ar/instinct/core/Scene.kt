@@ -59,7 +59,9 @@ data class LauncherTile(
     val label: String,
     val glyph: TileGlyph,
     val fill: Int,
-    val glyphColor: Int = Palette.GLYPH
+    val glyphColor: Int = Palette.GLYPH,
+    /** When set, the tile shows that package's real launcher icon and opens the app. */
+    val packageName: String? = null
 )
 
 data class LauncherPage(val tiles: List<LauncherTile>)
@@ -69,7 +71,9 @@ data class PalmButton(val cx: Float, val cy: Float, val launcherOpen: Boolean)
 data class LauncherState(
     val pageIndex: Int = 0,
     val alpha: Float = 1f,
-    val palm: PalmButton? = null
+    val palm: PalmButton? = null,
+    /** Tiles to show instead of the built-in catalogue, usually the user's real apps. */
+    val tiles: List<LauncherTile>? = null
 )
 
 /**

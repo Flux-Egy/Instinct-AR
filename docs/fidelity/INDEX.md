@@ -24,4 +24,6 @@ the reference. Reference pixels are never committed; comparisons live outside th
 | VR split view | 04 00:06-00:13 | Two identical rounded views drawn | preview only |
 | HUD hint and counter | 05 00:20 | Drawn | preview only |
 | Arabic labels and digits | all clips | Rendered right to left, Western digits | preview only |
+| App icons | 03 00:06 | Real launcher icons read from the device through PackageManager, clipped to the reference circle size | preview only |
+| Adding your own apps | not in the reference | App picker lists installed apps, the choice persists and the tile opens the app | untestable here |
 | Gestures: point, pinch-drag, resize, palm | 07 00:00-00:07.75 | Hit testing and drag maths with unit tests; no hand input | untestable here |

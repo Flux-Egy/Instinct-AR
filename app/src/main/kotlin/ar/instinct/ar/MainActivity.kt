@@ -1,6 +1,7 @@
 package ar.instinct.ar
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -15,6 +16,8 @@ import android.widget.FrameLayout
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -25,11 +28,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import ar.instinct.core.Fixtures
 
 /**
- * Single activity. Two modes:
- *  - live: rear camera fills the frame and the interface is drawn over it (the app's normal mode).
- *  - screenshot: an intent extra "scene" selects a fixed scene and a neutral background, so the same
- *    UI can be captured deterministically on an emulator. Screenshot mode is a capture aid, not a
- *    claim that the camera or hand tracking works.
+ * Single activity. Modes:
+ *  - live: rear camera fills the frame, the interface is drawn over it, and camera frames feed the
+ *    frosted-glass backdrop.
+ *  - screenshot: an intent extra "scene" (and optionally "env") selects a fixed scene so the same UI
+ *    can be captured deterministically on an emulator. Screenshot mode is a capture aid, not a claim
+ *    that the camera or hand tracking works.
  */
 class MainActivity : AppCompatActivity(), SensorEventListener {
 
@@ -38,6 +42,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var sensorManager: SensorManager? = null
     private var baseAzimuth: Float? = null
     private var sceneName: String? = null
+    private var envName: String? = null
+
+    private lateinit var apps: AppRepository
+    private lateinit var addedApps: AddedApps
+    private val backdrop = BackdropBlur()
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startCamera() else Log.w(TAG, "camera permission denied; interface still draws")
@@ -56,7 +65,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             window.attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+
         sceneName = intent?.getStringExtra(EXTRA_SCENE)
+        envName = intent?.getStringExtra(EXTRA_ENV)
+
+        apps = AppRepository(this)
+        addedApps = AddedApps(this)
 
         val root = FrameLayout(this)
         previewView = PreviewView(this).apply {
@@ -71,12 +85,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            this.apps = this@MainActivity.apps
+            this.backdrop = this@MainActivity.backdrop
+            this.userTiles = addedApps.tiles(this@MainActivity.apps)
+            this.onArrangeRequested = { showAppPicker() }
         }
         root.addView(previewView)
         root.addView(overlay)
         setContentView(root)
 
-        val envName = intent?.getStringExtra(EXTRA_ENV)
         if (envName != null) {
             overlay.environment = envName
             overlay.drawStandInBackground = false
@@ -89,6 +106,34 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             requestCamera()
         }
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
+
+        if (sceneName == "addapps") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post { showAppPicker() }
+        }
+    }
+
+    /** Lists the apps on the device so the user can put his own into the launcher. */
+    private fun showAppPicker() {
+        val installed = apps.launchableApps()
+        if (installed.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("إضافة تطبيق")
+                .setMessage("مفيش تطبيقات ظاهرة على الجهاز.")
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        val labels = installed.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("إضافة تطبيق للقائمة")
+            .setItems(labels) { _, index ->
+                addedApps.add(installed[index].packageName)
+                overlay.userTiles = addedApps.tiles(apps)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun requestCamera() {
@@ -103,14 +148,34 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .build()
+                analysis.setAnalyzer(ContextCompat.getMainExecutor(this)) { image ->
+                    feedBackdrop(image)
+                }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
             } catch (error: Exception) {
                 // A viewer can block the camera, and some devices have none. Say so and keep drawing.
                 Log.w(TAG, "camera unavailable: ${error.message}")
                 overlay.drawStandInBackground = true
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /** Downscale the frame and hand it to the blur, then recycle it. Runs off the render path. */
+    private fun feedBackdrop(image: ImageProxy) {
+        try {
+            val bitmap = image.toBitmap()
+            backdrop.update(bitmap)
+            overlay.invalidate()
+        } catch (error: Exception) {
+            Log.w(TAG, "backdrop frame skipped: ${error.message}")
+        } finally {
+            image.close()
+        }
     }
 
     override fun onResume() {

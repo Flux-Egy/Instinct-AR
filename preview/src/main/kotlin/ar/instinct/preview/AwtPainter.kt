@@ -114,6 +114,71 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         g.fill(path)
     }
 
+    /** Previews blur their own background image so the frost is visible off-device too. */
+    var background: java.awt.image.BufferedImage? = null
+
+    private var blurred: java.awt.image.BufferedImage? = null
+
+    override fun drawFrostedBackdrop(l: Float, t: Float, r: Float, b: Float, radius: Float): Boolean {
+        val source = background ?: return false
+        val blur = blurred ?: blurOf(source).also { blurred = it }
+        val scaleX = source.width / 576.0
+        val scaleY = source.height / 1024.0
+        val previous = g.clip
+        g.clip = RoundRectangle2D.Float(l, t, r - l, b - t, radius * 2f, radius * 2f)
+        g.drawImage(
+            blur,
+            l.toInt(), t.toInt(), r.toInt(), b.toInt(),
+            (l * scaleX).toInt(), (t * scaleY).toInt(), (r * scaleX).toInt(), (b * scaleY).toInt(), null
+        )
+        g.clip = previous
+        return true
+    }
+
+    private fun blurOf(source: java.awt.image.BufferedImage): java.awt.image.BufferedImage {
+        val small = java.awt.image.BufferedImage(72, 128, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val sg = small.createGraphics()
+        sg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        sg.drawImage(source, 0, 0, 72, 128, null)
+        sg.dispose()
+        val pixels = IntArray(72 * 128)
+        small.getRGB(0, 0, 72, 128, pixels, 0, 72)
+        boxBlur(pixels, 72, 128, 3, 3)
+        small.setRGB(0, 0, 72, 128, pixels, 0, 72)
+        return small
+    }
+
+    private fun boxBlur(pixels: IntArray, width: Int, height: Int, radius: Int, passes: Int) {
+        repeat(passes) {
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    var r = 0; var g2 = 0; var b = 0; var n = 0
+                    for (dy in -radius..radius) {
+                        val yy = (y + dy).coerceIn(0, height - 1)
+                        for (dx in -radius..radius) {
+                            val xx = (x + dx).coerceIn(0, width - 1)
+                            val c = pixels[yy * width + xx]
+                            r += (c shr 16) and 0xFF; g2 += (c shr 8) and 0xFF; b += c and 0xFF; n++
+                        }
+                    }
+                    pixels[y * width + x] = (0xFF shl 24) or ((r / n) shl 16) or ((g2 / n) shl 8) or (b / n)
+                }
+            }
+        }
+    }
+
+    override fun drawPackageIcon(packageName: String, cx: Float, cy: Float, radius: Float): Boolean {
+        // Previews run on a desktop, so there are no device packages to read. Draw a neutral mark.
+        g.color = Color(0xFF3A3A3E.toInt(), true)
+        g.fill(Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f))
+        val initial = packageName.substringAfterLast('.').take(1).uppercase()
+        val font = Font("DejaVu Sans", Font.BOLD, (radius * 0.9f).toInt())
+        val layout = TextLayout(initial, font, g.fontRenderContext)
+        g.color = Color.WHITE
+        layout.draw(g, cx - layout.bounds.width.toFloat() / 2f, cy + layout.bounds.height.toFloat() / 3f)
+        return true
+    }
+
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return
         val srcW = (pano.width * (fovDeg / 360.0)).toInt().coerceAtLeast(1)

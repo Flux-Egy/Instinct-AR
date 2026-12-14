@@ -2,13 +2,18 @@ package ar.instinct.ar
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.view.MotionEvent
 import android.view.View
+import ar.instinct.core.Gestures
+import ar.instinct.core.LauncherCatalog
+import ar.instinct.core.LauncherState
+import ar.instinct.core.LauncherTile
 import ar.instinct.core.Scene
 import ar.instinct.core.ScenePainter
+import ar.instinct.core.Spec
 import ar.instinct.core.withYawDegrees
 
 /**
@@ -20,13 +25,26 @@ class OverlayView(context: Context) : View(context) {
     private val painter = ScenePainter(glassEnabled = DeviceProfile.glassEnabled(context))
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    var scene: Scene = Scene()
+    var apps: AppRepository? = null
+    var backdrop: BackdropBlur? = null
+
+    /** The user's own apps, added from the picker; empty means the built-in catalogue. */
+    var userTiles: List<LauncherTile> = emptyList()
         set(value) {
             field = value
+            rebuildLauncher()
             invalidate()
         }
 
-    /** Draw the stand-in background instead of relying on the camera behind this view. */
+    var onArrangeRequested: (() -> Unit)? = null
+
+    var scene: Scene = Scene()
+        set(value) {
+            field = value
+            rebuildLauncher()
+            invalidate()
+        }
+
     /** Environment slot from assets/envs, or null for the live camera room. */
     var environment: String? = null
         set(value) {
@@ -41,6 +59,17 @@ class OverlayView(context: Context) : View(context) {
         }
 
     private var yawDeg = 0f
+    private var effective: Scene = Scene()
+
+    private fun rebuildLauncher() {
+        val base = scene.launcher ?: return
+        val tiles = if (userTiles.isEmpty()) {
+            null
+        } else {
+            LauncherCatalog.pageOne.tiles + userTiles
+        }
+        scene = scene.copy(launcher = base.copy(tiles = tiles))
+    }
 
     fun setYaw(degrees: Float) {
         if (kotlin.math.abs(degrees - yawDeg) < 0.1f) return
@@ -62,11 +91,47 @@ class OverlayView(context: Context) : View(context) {
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
-        val effective = if (environment == null) {
+        effective = if (environment == null) {
             scene.withYawDegrees(yawDeg)
         } else {
             scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
         }
-        painter.paint(AndroidCanvas(canvas, context.assets), effective, width.toFloat(), height.toFloat())
+        painter.paint(
+            AndroidCanvas(canvas, context.assets, apps, backdrop),
+            effective,
+            width.toFloat(),
+            height.toFloat()
+        )
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_UP) return true
+        val scale = width.toFloat() / Spec.REF_W
+        val x = event.x / scale
+        val y = event.y / scale
+        val launcher = effective.launcher ?: return true
+        val tiles = launcher.tiles ?: LauncherCatalog.pageOne.tiles
+        val slots = Gestures.launcherSlots(tiles.size)
+        val radius = Spec.ICON_D / 2f + 10f
+        tiles.forEachIndexed { index, tile ->
+            val (cx, cy) = slots[index]
+            val dx = x - cx
+            val dy = y - cy
+            if (dx * dx + dy * dy <= radius * radius) {
+                val packageName = tile.packageName
+                if (packageName != null) apps?.open(packageName)
+                return true
+            }
+        }
+        // The arrange pill opens the app picker in this phase.
+        val totalW = Spec.ACTION_PILL_W * 2f + 10f
+        val startX = Spec.REF_W / 2f - totalW / 2f
+        val arrangeLeft = startX + Spec.ACTION_PILL_W + 10f
+        if (x >= arrangeLeft && x <= arrangeLeft + Spec.ACTION_PILL_W &&
+            kotlin.math.abs(y - Spec.ACTION_PILL_Y) <= Spec.ACTION_PILL_H
+        ) {
+            onArrangeRequested?.invoke()
+        }
+        return true
     }
 }

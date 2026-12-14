@@ -13,6 +13,8 @@ object Glass {
     const val SPECULAR = 0x3DFFFFFF
     const val SHADE = 0x40000000
     const val OUTER = 0x38000000
+    const val FROST_TOP = 0x66FFFFFF
+    const val FROST_BOTTOM = 0x33141419
 
     fun surface(c: Canvas2D, l: Float, t: Float, r: Float, b: Float, radius: Float, enabled: Boolean = true) {
         if (!enabled) {
@@ -21,7 +23,14 @@ object Glass {
         }
         val h = (b - t).coerceAtLeast(1f)
         c.fillRoundRect(l - 1f, t + 1f, r + 1f, b + 2.5f, radius + 1f, OUTER)
-        c.fillRoundRectGradient(l, t, r, b, radius, TOP, BOTTOM)
+        // Frost: the real blurred backdrop when the platform can provide it, then a lighter tint so
+        // the blur reads through. Without a backdrop the tint stays opaque enough to keep text legible.
+        val frosted = c.drawFrostedBackdrop(l, t, r, b, radius)
+        if (frosted) {
+            c.fillRoundRectGradient(l, t, r, b, radius, FROST_TOP, FROST_BOTTOM)
+        } else {
+            c.fillRoundRectGradient(l, t, r, b, radius, TOP, BOTTOM)
+        }
         c.fillRoundRectGradient(l + 1.5f, t + 1.5f, r - 1.5f, t + h * 0.42f, radius * 0.75f, SPECULAR, 0x00FFFFFF)
         c.strokeRoundRect(l, t, r, b, radius, RIM, 1f)
         // crisp top edge, the line that reads as glass under a bright room

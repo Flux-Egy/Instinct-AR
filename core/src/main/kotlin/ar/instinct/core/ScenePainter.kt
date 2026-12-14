@@ -252,7 +252,8 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     // ---------------------------------------------------------------- launcher
 
     private fun drawLauncher(c: Canvas2D, state: LauncherState) {
-        val page = LauncherCatalog.pages[state.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
+        val page = state.tiles?.let { LauncherPage(it) }
+            ?: LauncherCatalog.pages[state.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
         val a = state.alpha
         // Top pill with three glyphs, the middle one (environments) active.
         val pillL = Spec.REF_W / 2f - Spec.TOP_PILL_W / 2f
@@ -266,8 +267,13 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val slots = Gestures.launcherSlots(page.tiles.size)
         page.tiles.forEachIndexed { index, tile ->
             val (x, y) = slots[index]
-            c.fillCircle(x, y, Spec.ICON_D / 2f, alphaOf(tile.fill, a))
-            drawTileGlyph(c, tile.glyph, x, y, a, tile.glyphColor)
+            val packageName = tile.packageName
+            val drewIcon = packageName != null && a > 0.99f &&
+                c.drawPackageIcon(packageName, x, y, Spec.ICON_D / 2f)
+            if (!drewIcon) {
+                c.fillCircle(x, y, Spec.ICON_D / 2f, alphaOf(tile.fill, a))
+                drawTileGlyph(c, tile.glyph, x, y, a, tile.glyphColor)
+            }
             if (tile.glyph == TileGlyph.GAME_DARK || tile.glyph == TileGlyph.GAME_PUZZLE) {
                 c.text(tile.label, x, y + Spec.ICON_D / 2f + Spec.ICON_LABEL_GAP, Spec.ICON_LABEL, alphaOf(Palette.GLYPH, a), TextAlign.CENTER)
             }

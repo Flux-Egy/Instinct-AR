@@ -45,6 +45,10 @@ interface Canvas2D {
     fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float)
     fun polyline(points: FloatArray, color: Int, width: Float)
     fun fillPolygon(points: FloatArray, color: Int)
+    /** Draws a blurred copy of what is behind the chrome, clipped to the shape. False when unavailable. */
+    fun drawFrostedBackdrop(l: Float, t: Float, r: Float, b: Float, radius: Float): Boolean
+    /** Draws a package's real launcher icon, clipped to a circle. Returns false when unavailable. */
+    fun drawPackageIcon(packageName: String, cx: Float, cy: Float, radius: Float): Boolean
     /** Draws a 360 equirectangular panorama as a window of [fovDeg] degrees centred on [yawDeg]. */
     fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float)
     fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int)

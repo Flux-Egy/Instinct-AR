@@ -16,6 +16,8 @@ reference video, frames or pixels, and nothing derived from them is committed.
 | Launcher, panel chrome, cursor and dwell ring, hand overlay drawing, HUD, environment menu, VR split | Implemented as drawing code | Rendered to PNG by `:preview` and inspected |
 | Android app shell, camera passthrough, head-rotation offset | Implemented | `:app:assembleDebug` builds a debug APK locally (4.1 MB) |
 | Environment backdrops (nine CC0 360 panoramas, yaw pan, seam wrap) | Implemented as drawing code | Rendered to PNG by `:preview`, inspected |
+| Real app icons and user-added apps | Implemented | Launcher reads the device's launchable apps through PackageManager; the picker adds one and it is persisted | 
+| Frosted glass backdrop | Implemented | 96x170 blurred copy of the camera frame under each glass surface; no full-frame blur |
 | Hand tracking (MediaPipe), gaze target selection, live panel content, the games, keyboard, controller, voice, laptop share | Not implemented yet | Nothing claimed |
 | On-device behaviour, latency under 50 ms, heat, viewer use | Not tested | No device in this environment |
 
@@ -42,8 +44,9 @@ adb shell am start -n ar.instinct.ar/.MainActivity --es scene launcher
 ```
 
 Scene names: `launcher`, `launcher-palm`, `launcher-page2`, `panels`, `dwell`, `hand`, `web`, `env`,
-`hud`, `vr`. In this mode the camera is not opened and a neutral background is drawn, so the capture
-is deterministic. It is a capture aid, not evidence that the camera or hand tracking works.
+`hud`, `vr`, and `addapps` (opens the app picker). Add `--es env <slot>` to place a panorama behind
+the interface. In this mode the camera is not opened and a neutral background is drawn, so the
+capture is deterministic. It is a capture aid, not evidence that the camera or hand tracking works.
 
 ## CI
 
