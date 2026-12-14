@@ -17,10 +17,10 @@ object Fixtures {
     val panels = Scene(
         panels = listOf(
             Panel(
-                id = "video", kind = PanelKind.VIDEO,
-                centerX = 300f, centerY = 470f,
-                width = 415f, height = 560f,
-                focused = true, barActive = true, progress = 0.42f
+                id = "video", kind = PanelKind.WEB,
+                centerX = 288f, centerY = 430f,
+                width = 520f, height = 320f,
+                focused = true, curved = true, barActive = true, progress = 0.42f
             ),
             Panel(
                 id = "side", kind = PanelKind.IMAGE,
