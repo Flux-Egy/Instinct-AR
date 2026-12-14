@@ -15,7 +15,8 @@ reference video, frames or pixels, and nothing derived from them is committed.
 | Layout constants, scene model, painter | Implemented | 19 unit tests pass locally (`:core:test`) |
 | Launcher, panel chrome, cursor and dwell ring, hand overlay drawing, HUD, environment menu, VR split | Implemented as drawing code | Rendered to PNG by `:preview` and inspected |
 | Android app shell, camera passthrough, head-rotation offset | Implemented | `:app:assembleDebug` builds a debug APK locally (4.1 MB) |
-| Hand tracking (MediaPipe), gaze target selection, live panel content, environments, games, keyboard, controller, voice, laptop share | Not implemented yet | Nothing claimed |
+| Environment backdrops (nine CC0 360 panoramas, yaw pan, seam wrap) | Implemented as drawing code | Rendered to PNG by `:preview`, inspected |
+| Hand tracking (MediaPipe), gaze target selection, live panel content, the games, keyboard, controller, voice, laptop share | Not implemented yet | Nothing claimed |
 | On-device behaviour, latency under 50 ms, heat, viewer use | Not tested | No device in this environment |
 
 The preview images come from the same `ScenePainter` the phone runs, but they are not device

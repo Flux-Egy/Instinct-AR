@@ -76,7 +76,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(overlay)
         setContentView(root)
 
-        if (sceneName != null) {
+        val envName = intent?.getStringExtra(EXTRA_ENV)
+        if (envName != null) {
+            overlay.environment = envName
+            overlay.drawStandInBackground = false
+            overlay.scene = Fixtures.byName(sceneName ?: "launcher")
+        } else if (sceneName != null) {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.byName(sceneName)
         } else {
@@ -138,5 +143,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     companion object {
         private const val TAG = "InstinctAR"
         const val EXTRA_SCENE = "scene"
+        const val EXTRA_ENV = "env"
     }
 }

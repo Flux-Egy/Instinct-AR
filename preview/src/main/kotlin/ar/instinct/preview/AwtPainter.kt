@@ -114,6 +114,39 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         g.fill(path)
     }
 
+    override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
+        val pano = loadEnv(id) ?: return
+        val srcW = (pano.width * (fovDeg / 360.0)).toInt().coerceAtLeast(1)
+        val srcH = (srcW * ((db - dt) / (dr - dl))).toInt().coerceAtMost(pano.height)
+        val srcY = ((pano.height - srcH) * 0.45).toInt().coerceAtLeast(0)
+        var srcX = (((yawDeg / 360.0) * pano.width + pano.width / 2.0) - srcW / 2.0).toInt()
+        srcX = ((srcX % pano.width) + pano.width) % pano.width
+        val firstW = minOf(srcW, pano.width - srcX)
+        val dstFirst = dl + (dr - dl) * (firstW.toFloat() / srcW)
+        g.drawImage(pano, dl.toInt(), dt.toInt(), dstFirst.toInt(), db.toInt(),
+            srcX, srcY, srcX + firstW, srcY + srcH, null)
+        if (firstW < srcW) {
+            val restW = srcW - firstW
+            val dstRest = dstFirst + (dr - dl) * (restW.toFloat() / srcW)
+            g.drawImage(pano, dstFirst.toInt(), dt.toInt(), dstRest.toInt(), db.toInt(),
+                0, srcY, restW, srcY + srcH, null)
+        }
+    }
+
+    private fun loadEnv(id: String): java.awt.image.BufferedImage? {
+        cache[id]?.let { return it }
+        val candidates = listOf(
+            java.io.File("app/src/main/assets/envs/$id.jpg"),
+            java.io.File("../app/src/main/assets/envs/$id.jpg")
+        )
+        val file = candidates.firstOrNull { it.exists() } ?: return null
+        val img = javax.imageio.ImageIO.read(file) ?: return null
+        cache[id] = img
+        return img
+    }
+
+    private val cache = HashMap<String, java.awt.image.BufferedImage>()
+
     override fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int) {
         val previous = g.paint
         g.paint = java.awt.GradientPaint(0f, t, topColor.toColor(), 0f, b, bottomColor.toColor())

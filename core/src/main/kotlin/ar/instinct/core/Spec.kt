@@ -45,6 +45,8 @@ interface Canvas2D {
     fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float)
     fun polyline(points: FloatArray, color: Int, width: Float)
     fun fillPolygon(points: FloatArray, color: Int)
+    /** Draws a 360 equirectangular panorama as a window of [fovDeg] degrees centred on [yawDeg]. */
+    fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float)
     fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int)
     fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign)
     fun measureText(s: String, sizePx: Float): Float

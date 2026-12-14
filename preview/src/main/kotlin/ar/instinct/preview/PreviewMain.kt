@@ -45,8 +45,9 @@ fun main(args: Array<String>) {
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
-        if (envSlot != null) drawEnvironment(g, envSlot) else drawRoomStandIn(g)
-        painter.paint(AwtPainter(g), scene, 576f, 1024f)
+        if (envSlot == null) drawRoomStandIn(g)
+        val effective = if (envSlot != null) scene.copy(environment = envSlot) else scene
+        painter.paint(AwtPainter(g), effective, 576f, 1024f)
         g.dispose()
         val file = File(outDir, "$name.png")
         ImageIO.write(img, "png", file)
@@ -56,9 +57,14 @@ fun main(args: Array<String>) {
 
 /** Crops a 70-degree window out of an equirectangular panorama and fills the 9:16 frame with it. */
 private fun drawEnvironment(g: java.awt.Graphics2D, slot: String) {
-    val file = File("app/src/main/assets/envs/$slot.jpg")
-    if (!file.exists()) {
-        println("missing environment asset: ${file.absolutePath}")
+    // Gradle runs this module from preview/, so try both the module dir and the repo root.
+    val candidates = listOf(
+        File("app/src/main/assets/envs/$slot.jpg"),
+        File("../app/src/main/assets/envs/$slot.jpg")
+    )
+    val file = candidates.firstOrNull { it.exists() }
+    if (file == null) {
+        println("missing environment asset: $slot (looked in ${candidates.joinToString { it.path }})")
         drawRoomStandIn(g)
         return
     }

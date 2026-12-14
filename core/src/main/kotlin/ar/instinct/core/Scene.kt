@@ -237,7 +237,10 @@ data class Scene(
     val envMenu: Boolean = false,
     val envSelected: Int = 2,
     val vrMode: Boolean = false,
-    val roomAlpha: Float = 1f
+    val roomAlpha: Float = 1f,
+    /** Environment slot from app/src/main/assets/envs, or null for the live camera room. */
+    val environment: String? = null,
+    val yawDeg: Float = 0f
 ) {
     /** Back to front: unfocused panels first, the addressed one last. */
     fun panelsInDrawOrder(): List<Panel> =

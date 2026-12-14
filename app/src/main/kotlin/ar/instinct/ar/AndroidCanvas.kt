@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.LinearGradient
 import android.graphics.Path
 import android.graphics.Shader
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import ar.instinct.core.Canvas2D
@@ -14,7 +15,7 @@ import ar.instinct.core.TextAlign
  * android.graphics.Canvas implementation of the shared drawing surface, so the phone and the
  * desktop preview run the same ScenePainter code.
  */
-class AndroidCanvas(private val canvas: Canvas) : Canvas2D {
+class AndroidCanvas(private val canvas: Canvas, private val assets: android.content.res.AssetManager? = null) : Canvas2D {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
@@ -134,6 +135,46 @@ class AndroidCanvas(private val canvas: Canvas) : Canvas2D {
         path.close()
         canvas.drawPath(path, paint)
     }
+
+    override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
+        val pano = loadEnv(id) ?: return
+        val srcW = (pano.width * (fovDeg / 360f)).toInt().coerceAtLeast(1)
+        val srcH = (srcW * ((db - dt) / (dr - dl))).toInt().coerceAtMost(pano.height)
+        val srcY = ((pano.height - srcH) * 0.45f).toInt().coerceAtLeast(0)
+        var srcX = (((yawDeg / 360f) * pano.width + pano.width / 2f) - srcW / 2f).toInt()
+        srcX = ((srcX % pano.width) + pano.width) % pano.width
+        val firstW = minOf(srcW, pano.width - srcX)
+        val dstFirst = dl + (dr - dl) * (firstW.toFloat() / srcW)
+        srcRect.set(srcX, srcY, srcX + firstW, srcY + srcH)
+        dstRect.set(dl, dt, dstFirst, db)
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
+        canvas.drawBitmap(pano, srcRect, dstRect, paint)
+        if (firstW < srcW) {
+            val restW = srcW - firstW
+            val dstRest = dstFirst + (dr - dl) * (restW.toFloat() / srcW)
+            srcRect.set(0, srcY, restW, srcY + srcH)
+            dstRect.set(dstFirst, dt, dstRest, db)
+            canvas.drawBitmap(pano, srcRect, dstRect, paint)
+        }
+    }
+
+    private fun loadEnv(id: String): android.graphics.Bitmap? {
+        cache[id]?.let { return it }
+        val manager = assets ?: return null
+        return try {
+            manager.open("envs/$id.jpg").use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream)?.also { cache[id] = it }
+            }
+        } catch (error: Exception) {
+            null
+        }
+    }
+
+    private val cache = HashMap<String, android.graphics.Bitmap>()
+    private val srcRect = Rect()
+    private val dstRect = RectF()
 
     override fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int) {
         paint.reset()

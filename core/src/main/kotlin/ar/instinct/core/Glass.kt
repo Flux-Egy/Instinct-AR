@@ -7,10 +7,10 @@ package ar.instinct.core
  * a flat fill and leaves a plain translucent fallback for weaker devices.
  */
 object Glass {
-    const val TOP = 0xC234343C.toInt()
+    const val TOP = 0xCC3C3C46.toInt()
     const val BOTTOM = 0xA3141419.toInt()
-    const val RIM = 0x4DFFFFFF
-    const val SPECULAR = 0x30FFFFFF
+    const val RIM = 0x66FFFFFF
+    const val SPECULAR = 0x3DFFFFFF
     const val SHADE = 0x40000000
     const val OUTER = 0x38000000
 
@@ -24,6 +24,8 @@ object Glass {
         c.fillRoundRectGradient(l, t, r, b, radius, TOP, BOTTOM)
         c.fillRoundRectGradient(l + 1.5f, t + 1.5f, r - 1.5f, t + h * 0.42f, radius * 0.75f, SPECULAR, 0x00FFFFFF)
         c.strokeRoundRect(l, t, r, b, radius, RIM, 1f)
+        // crisp top edge, the line that reads as glass under a bright room
+        c.fillRoundRect(l + radius * 0.5f, t + 0.5f, r - radius * 0.5f, t + 1.6f, 0.6f, 0x59FFFFFF)
         c.fillRoundRect(l + 2f, b - 2.5f, r - 2f, b - 1f, 1f, SHADE)
     }
 

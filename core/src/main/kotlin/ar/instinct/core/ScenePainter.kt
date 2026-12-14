@@ -12,6 +12,11 @@ import kotlin.math.sin
  */
 class ScenePainter(private val glassEnabled: Boolean = true) {
 
+    companion object {
+        /** Horizontal field of view of the environment window, matching the reference scenes. */
+        const val ENV_FOV_DEG = 70f
+    }
+
     fun paint(c: Canvas2D, scene: Scene, viewW: Float, viewH: Float) {
         val s = if (viewW <= 0f) 1f else viewW / Spec.REF_W
         c.save()
@@ -23,7 +28,10 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     // ---------------------------------------------------------------- world
 
     private fun drawWorld(c: Canvas2D, scene: Scene) {
-        if (scene.roomAlpha < 1f) {
+        val environment = scene.environment
+        if (environment != null) {
+            c.drawEquirect(environment, scene.yawDeg, ENV_FOV_DEG, 0f, 0f, Spec.REF_W, Spec.REF_H)
+        } else if (scene.roomAlpha < 1f) {
             c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, alphaOf(Palette.BLACK, scene.roomAlpha))
         }
         for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)

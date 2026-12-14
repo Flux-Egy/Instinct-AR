@@ -27,6 +27,13 @@ class OverlayView(context: Context) : View(context) {
         }
 
     /** Draw the stand-in background instead of relying on the camera behind this view. */
+    /** Environment slot from assets/envs, or null for the live camera room. */
+    var environment: String? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var drawStandInBackground: Boolean = false
         set(value) {
             field = value
@@ -52,10 +59,14 @@ class OverlayView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (drawStandInBackground) {
+        if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
-        val effective = scene.withYawDegrees(yawDeg)
-        painter.paint(AndroidCanvas(canvas), effective, width.toFloat(), height.toFloat())
+        val effective = if (environment == null) {
+            scene.withYawDegrees(yawDeg)
+        } else {
+            scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
+        }
+        painter.paint(AndroidCanvas(canvas, context.assets), effective, width.toFloat(), height.toFloat())
     }
 }

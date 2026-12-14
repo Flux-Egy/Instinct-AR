@@ -20,6 +20,7 @@ the reference. Reference pixels are never committed; comparisons live outside th
 | Hand overlay | 01 00:36-00:41 | Drawn from a fixed 21-joint fixture | preview only |
 | Curved wide panel | 03 00:01-00:04, 06 00:14 | Bulged outline and content fill | preview only |
 | Environment menu | 03 00:32-00:34 | Drawn, six labelled thumbnails, ringed selection | preview only |
+| Environment backdrops | 03 00:36-00:45, 07 00:19-00:35 | Nine CC0 equirectangular panoramas drawn by the app painter, 70-degree window, yaw pan, seam wrap | preview only |
 | VR split view | 04 00:06-00:13 | Two identical rounded views drawn | preview only |
 | HUD hint and counter | 05 00:20 | Drawn | preview only |
 | Arabic labels and digits | all clips | Rendered right to left, Western digits | preview only |
