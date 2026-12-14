@@ -114,6 +114,13 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         g.fill(path)
     }
 
+    override fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int) {
+        val previous = g.paint
+        g.paint = java.awt.GradientPaint(0f, t, topColor.toColor(), 0f, b, bottomColor.toColor())
+        g.fill(RoundRectangle2D.Float(l, t, r - l, b - t, radius * 2f, radius * 2f))
+        g.paint = previous
+    }
+
     override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign) {
         if (s.isEmpty()) return
         g.color = color.toColor()

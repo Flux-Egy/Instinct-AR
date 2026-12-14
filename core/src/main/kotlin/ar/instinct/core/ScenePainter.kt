@@ -10,7 +10,7 @@ import kotlin.math.sin
  * same painting code the phone runs. Panel content is a placeholder here; the phone composites the
  * real camera frame, video, web page or game under the chrome drawn by this painter.
  */
-class ScenePainter {
+class ScenePainter(private val glassEnabled: Boolean = true) {
 
     fun paint(c: Canvas2D, scene: Scene, viewW: Float, viewH: Float) {
         val s = if (viewW <= 0f) 1f else viewW / Spec.REF_W
@@ -126,7 +126,7 @@ class ScenePainter {
         val cy = p.pillCenterY()
         val l = p.centerX - pillW / 2f
         val r = p.centerX + pillW / 2f
-        c.fillRoundRect(l, cy - Spec.CONTROL_PILL_H / 2f, r, cy + Spec.CONTROL_PILL_H / 2f, Spec.CONTROL_PILL_H / 2f, Palette.CHROME_FILL_STRONG)
+        Glass.surface(c, l, cy - Spec.CONTROL_PILL_H / 2f, r, cy + Spec.CONTROL_PILL_H / 2f, Spec.CONTROL_PILL_H / 2f, glassEnabled)
         val pitch = (pillW - 28f) / (icons.size - 1).coerceAtLeast(1)
         val startX = l + 14f
         icons.forEachIndexed { index, icon ->
@@ -249,7 +249,7 @@ class ScenePainter {
         // Top pill with three glyphs, the middle one (environments) active.
         val pillL = Spec.REF_W / 2f - Spec.TOP_PILL_W / 2f
         val pillR = Spec.REF_W / 2f + Spec.TOP_PILL_W / 2f
-        c.fillRoundRect(pillL, Spec.TOP_PILL_Y - Spec.TOP_PILL_H / 2f, pillR, Spec.TOP_PILL_Y + Spec.TOP_PILL_H / 2f, Spec.TOP_PILL_H / 2f, alphaOf(Palette.CHROME_FILL_STRONG, a))
+        Glass.surface(c, pillL, Spec.TOP_PILL_Y - Spec.TOP_PILL_H / 2f, pillR, Spec.TOP_PILL_Y + Spec.TOP_PILL_H / 2f, Spec.TOP_PILL_H / 2f, glassEnabled && a > 0.99f)
         val gx = Spec.REF_W / 2f
         listGlyph(c, gx - 34f, Spec.TOP_PILL_Y, a)
         mountainGlyph(c, gx, Spec.TOP_PILL_Y, a, active = true)
@@ -279,13 +279,13 @@ class ScenePainter {
     }
 
     private fun actionPill(c: Canvas2D, left: Float, label: String, alpha: Float) {
-        c.fillRoundRect(left, Spec.ACTION_PILL_Y - Spec.ACTION_PILL_H / 2f, left + Spec.ACTION_PILL_W, Spec.ACTION_PILL_Y + Spec.ACTION_PILL_H / 2f, Spec.ACTION_PILL_H / 2f, alphaOf(Palette.CHROME_FILL_STRONG, alpha))
+        Glass.surface(c, left, Spec.ACTION_PILL_Y - Spec.ACTION_PILL_H / 2f, left + Spec.ACTION_PILL_W, Spec.ACTION_PILL_Y + Spec.ACTION_PILL_H / 2f, Spec.ACTION_PILL_H / 2f, glassEnabled && alpha > 0.99f)
         c.text(label, left + Spec.ACTION_PILL_W / 2f, Spec.ACTION_PILL_Y + 4f, 10f, alphaOf(Palette.GLYPH, alpha), TextAlign.CENTER)
     }
 
     private fun drawPalmButton(c: Canvas2D, palm: PalmButton, alpha: Float) {
         val r = Spec.PALM_BUTTON / 2f
-        c.fillCircle(palm.cx, palm.cy, r, alphaOf(Palette.CHROME_FILL_STRONG, alpha))
+        Glass.circle(c, palm.cx, palm.cy, r, glassEnabled && alpha > 0.99f)
         if (palm.launcherOpen) {
             c.line(palm.cx - 6f, palm.cy - 6f, palm.cx + 6f, palm.cy + 6f, alphaOf(Palette.GLYPH, alpha), 2f)
             c.line(palm.cx + 6f, palm.cy - 6f, palm.cx - 6f, palm.cy + 6f, alphaOf(Palette.GLYPH, alpha), 2f)
@@ -407,7 +407,7 @@ class ScenePainter {
             val l = Spec.REF_W / 2f - Spec.HUD_HINT_W / 2f
             val r = Spec.REF_W / 2f + Spec.HUD_HINT_W / 2f
             val t = Spec.HUD_HINT_Y
-            c.fillRoundRect(l, t, r, t + h, 14f, Palette.HUD_FILL_STRONG)
+            Glass.surface(c, l, t, r, t + h, 14f, glassEnabled)
             hud.hintLines.forEachIndexed { index, line ->
                 c.text(line, Spec.REF_W / 2f, t + Spec.HUD_HINT_PAD + lineH * (index + 0.75f), Spec.HUD_TEXT, Palette.GLYPH, TextAlign.CENTER)
             }
@@ -416,7 +416,7 @@ class ScenePainter {
             val l = Spec.REF_W / 2f - Spec.HUD_COUNTER_W / 2f
             val r = Spec.REF_W / 2f + Spec.HUD_COUNTER_W / 2f
             val t = Spec.HUD_COUNTER_Y
-            c.fillRoundRect(l, t, r, t + Spec.HUD_COUNTER_H, Spec.HUD_COUNTER_H / 2f, Palette.HUD_FILL_STRONG)
+            Glass.surface(c, l, t, r, t + Spec.HUD_COUNTER_H, Spec.HUD_COUNTER_H / 2f, glassEnabled)
             c.text(hud.counter, Spec.REF_W / 2f, t + Spec.HUD_COUNTER_H / 2f + 4.5f, 11f, Palette.GLYPH, TextAlign.CENTER)
             hud.progress?.let { p ->
                 val barY = t - 14f
@@ -431,7 +431,7 @@ class ScenePainter {
         c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, Palette.BLACK)
         val pillL = Spec.ENV_LEFT
         val pillT = 300f
-        c.fillRoundRect(pillL, pillT, pillL + Spec.ENV_PILL_W, pillT + Spec.ENV_PILL_H, Spec.ENV_PILL_H / 2f, Palette.CHROME_FILL_STRONG)
+        Glass.surface(c, pillL, pillT, pillL + Spec.ENV_PILL_W, pillT + Spec.ENV_PILL_H, Spec.ENV_PILL_H / 2f, glassEnabled)
         listGlyph(c, pillL + 24f, pillT + Spec.ENV_PILL_H / 2f, 1f)
         mountainGlyph(c, pillL + 60f, pillT + Spec.ENV_PILL_H / 2f, 1f, active = true)
         gridGlyph(c, pillL + 96f, pillT + Spec.ENV_PILL_H / 2f, 1f)

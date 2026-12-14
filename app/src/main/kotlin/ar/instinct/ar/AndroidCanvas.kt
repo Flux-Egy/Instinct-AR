@@ -2,7 +2,9 @@ package ar.instinct.ar
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.LinearGradient
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.RectF
 import android.graphics.Typeface
 import ar.instinct.core.Canvas2D
@@ -131,6 +133,16 @@ class AndroidCanvas(private val canvas: Canvas) : Canvas2D {
         }
         path.close()
         canvas.drawPath(path, paint)
+    }
+
+    override fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int) {
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(0f, t, 0f, b, topColor, bottomColor, Shader.TileMode.CLAMP)
+        rect.set(l, t, r, b)
+        canvas.drawRoundRect(rect, radius, radius, paint)
+        paint.shader = null
     }
 
     override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign) {

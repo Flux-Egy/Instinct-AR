@@ -17,7 +17,7 @@ import ar.instinct.core.withYawDegrees
  */
 class OverlayView(context: Context) : View(context) {
 
-    private val painter = ScenePainter()
+    private val painter = ScenePainter(glassEnabled = DeviceProfile.glassEnabled(context))
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     var scene: Scene = Scene()

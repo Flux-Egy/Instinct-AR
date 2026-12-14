@@ -12,25 +12,62 @@ import javax.imageio.ImageIO
 
 /**
  * Renders the app's own scene painter to PNGs so the design can be checked without a phone.
- * The room behind the panels is a stand-in for the camera image: it is preview-only and is not part
- * of the app. These are NOT device captures and prove nothing about runtime, latency or hand tracking.
+ *
+ * Two backgrounds are available:
+ *  - default: a stand-in for the camera image (preview-only, not part of the app).
+ *  - --env=<slot>: one of the licensed 360 panoramas in app/src/main/assets/envs, cropped to a
+ *    70-degree window the way the app will show it.
+ *
+ * These are NOT device captures and prove nothing about runtime, latency or hand tracking.
  */
 fun main(args: Array<String>) {
-    val outDir = File(if (args.isNotEmpty()) args[0] else "preview-out")
+    val flat = args.contains("--flat")
+    val envSlot = args.firstOrNull { it.startsWith("--env=") }?.substringAfter("=")
+    val outDir = File(
+        when {
+            args.any { !it.startsWith("--") } -> args.first { !it.startsWith("--") }
+            envSlot != null -> "preview-out-env-$envSlot"
+            flat -> "preview-out-flat"
+            else -> "preview-out"
+        }
+    )
     outDir.mkdirs()
-    val painter = ScenePainter()
+    val painter = ScenePainter(glassEnabled = !flat)
 
-    for ((name, scene) in Fixtures.all) {
+    val scenes = if (envSlot != null) {
+        Fixtures.all.filterKeys { it in setOf("launcher", "panels", "dwell", "hud", "hand") }
+    } else {
+        Fixtures.all
+    }
+
+    for ((name, scene) in scenes) {
         val img = BufferedImage(576, 1024, BufferedImage.TYPE_INT_RGB)
         val g = img.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        drawRoomStandIn(g)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+        if (envSlot != null) drawEnvironment(g, envSlot) else drawRoomStandIn(g)
         painter.paint(AwtPainter(g), scene, 576f, 1024f)
         g.dispose()
         val file = File(outDir, "$name.png")
         ImageIO.write(img, "png", file)
         println("wrote ${file.absolutePath}")
     }
+}
+
+/** Crops a 70-degree window out of an equirectangular panorama and fills the 9:16 frame with it. */
+private fun drawEnvironment(g: java.awt.Graphics2D, slot: String) {
+    val file = File("app/src/main/assets/envs/$slot.jpg")
+    if (!file.exists()) {
+        println("missing environment asset: ${file.absolutePath}")
+        drawRoomStandIn(g)
+        return
+    }
+    val pano = ImageIO.read(file)
+    val srcW = (pano.width * (70.0 / 360.0)).toInt().coerceAtLeast(1)
+    val srcH = (srcW * 1024.0 / 576.0).toInt().coerceAtMost(pano.height)
+    val srcX = ((pano.width - srcW) / 2)
+    val srcY = ((pano.height - srcH) * 0.45).toInt().coerceAtLeast(0)
+    g.drawImage(pano, 0, 0, 576, 1024, srcX, srcY, srcX + srcW, srcY + srcH, null)
 }
 
 /** A stand-in for the camera image, only so panels have something to sit against in previews. */
