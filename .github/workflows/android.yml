@@ -72,6 +72,12 @@ jobs:
               sleep 3
               adb exec-out screencap -p > "screenshots/$scene.png"
             done
+            for envslot in beach night-forest snow desert lounge stars lake dark-room day-forest; do
+              adb shell am force-stop ar.instinct.ar
+              adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher --es env "$envslot"
+              sleep 3
+              adb exec-out screencap -p > "screenshots/env-$envslot.png"
+            done
             adb shell dumpsys package ar.instinct.ar | head -40 > screenshots/package-info.txt
       - uses: actions/upload-artifact@v4
         if: always()

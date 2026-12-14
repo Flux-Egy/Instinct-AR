@@ -40,7 +40,8 @@ git push -u origin main
    `app-debug-apk`, `layout-previews` (ten PNGs rendered by the app's own painter), `unit-test-results`.
 2. `screenshots` job: boots an Android emulator (API 34, x86_64), installs the debug APK, sets the
    display to 576x1024 at density 160, launches each scene through the screenshot intent extra, runs
-   `adb exec-out screencap -p` per scene, and uploads `app-screenshots`.
+   `adb exec-out screencap -p` per scene, repeats it for each of the nine environment
+   backdrops through the `env` intent extra, and uploads `app-screenshots`.
 
 Expect roughly 10 to 15 minutes for the emulator job. Artifacts are on the workflow run page.
 
