@@ -1,0 +1,514 @@
+package ar.instinct.core
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Draws a whole scene in the reference frame's coordinate space (576 x 1024).
+ * Both the Android overlay view and the desktop preview call this, so what the preview shows is the
+ * same painting code the phone runs. Panel content is a placeholder here; the phone composites the
+ * real camera frame, video, web page or game under the chrome drawn by this painter.
+ */
+class ScenePainter {
+
+    fun paint(c: Canvas2D, scene: Scene, viewW: Float, viewH: Float) {
+        val s = if (viewW <= 0f) 1f else viewW / Spec.REF_W
+        c.save()
+        c.scale(s, s)
+        if (scene.vrMode) drawVr(c, scene) else drawWorld(c, scene)
+        c.restore()
+    }
+
+    // ---------------------------------------------------------------- world
+
+    private fun drawWorld(c: Canvas2D, scene: Scene) {
+        if (scene.roomAlpha < 1f) {
+            c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, alphaOf(Palette.BLACK, scene.roomAlpha))
+        }
+        for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
+        scene.launcher?.let { drawLauncher(c, it) }
+        scene.hud?.let { drawHud(c, it) }
+        scene.hand?.takeIf { it.visible }?.let { drawHand(c, it) }
+        scene.cursor?.takeIf { it.visible }?.let { drawCursor(c, it) }
+        if (scene.envMenu) drawEnvMenu(c, scene.envSelected)
+    }
+
+    private fun drawVr(c: Canvas2D, scene: Scene) {
+        c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, Palette.BLACK)
+        val totalW = Spec.VR_VIEW_W * 2f + Spec.VR_GAP
+        val left = (Spec.REF_W - totalW) / 2f
+        val top = (Spec.REF_H - Spec.VR_VIEW_H) / 2f
+        for (eye in 0..1) {
+            val x = left + eye * (Spec.VR_VIEW_W + Spec.VR_GAP)
+            c.save()
+            c.clipRoundRect(x, top, x + Spec.VR_VIEW_W, top + Spec.VR_VIEW_H, Spec.VR_VIEW_RADIUS)
+            c.translate(x, top)
+            val eyeScale = Spec.VR_VIEW_W / Spec.REF_W
+            c.scale(eyeScale, eyeScale)
+            // Each eye shows the same world, framed on the launcher, as at 04 00:07-00:11.
+            c.translate(-Spec.REF_W * 0.02f, -Spec.REF_H * 0.30f)
+            drawWorld(c, scene.copy(vrMode = false, envMenu = false, cursor = null))
+            c.restore()
+        }
+    }
+
+    // ---------------------------------------------------------------- panel
+
+    private fun drawPanel(c: Canvas2D, p: Panel) {
+        val alpha = if (p.focused) 1f else 0.85f
+        // Content
+        c.save()
+        if (p.curved) {
+            val poly = bulgedRect(p.left, p.top, p.right, p.bottom, Spec.CURVATURE * p.width)
+            c.fillPolygon(poly, alphaOf(contentFill(p), alpha))
+            c.polyline(closeLoop(poly), alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
+        } else {
+            c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
+            c.strokeRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
+        }
+        drawContentHint(c, p, alpha)
+        c.restore()
+
+        if (!p.focused) {
+            c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, Palette.UNFOCUSED_SCRIM)
+        }
+
+        drawHandle(c, p)
+        drawMediaBar(c, p)
+        drawControlPill(c, p)
+        if (p.showBracket) drawBracket(c, p)
+    }
+
+    private fun contentFill(p: Panel): Int = when (p.kind) {
+        PanelKind.WEB -> Palette.CONTENT_WHITE
+        PanelKind.IMAGE -> 0xFF2B3A44.toInt()
+        PanelKind.VIDEO -> 0xFF1A2420.toInt()
+        PanelKind.GAME -> 0xFF3A3A2E.toInt()
+    }
+
+    /** A few placeholder lines so a panel reads as content in previews. */
+    private fun drawContentHint(c: Canvas2D, p: Panel, alpha: Float) {
+        val ink = if (p.kind == PanelKind.WEB) 0x33000000 else 0x33FFFFFF
+        val lineH = 10f
+        val gap = 18f
+        var y = p.top + p.height * 0.18f
+        var i = 0
+        while (y < p.bottom - p.height * 0.25f && i < 9) {
+            val w = p.width * (if (i % 3 == 2) 0.45f else 0.72f)
+            c.fillRoundRect(p.left + p.width * 0.09f, y, p.left + p.width * 0.09f + w, y + lineH, lineH / 2f, alphaOf(ink, alpha))
+            y += gap
+            i++
+        }
+    }
+
+    private fun drawHandle(c: Canvas2D, p: Panel) {
+        val hx = p.centerX
+        val hy = p.bottom - Spec.HANDLE_H
+        val color = if (p.handleGrabbed) Palette.GRAB_TINT else alphaOf(Palette.BAR_IDLE, 0.95f)
+        c.fillRoundRect(hx - Spec.HANDLE_W / 2f, hy - Spec.HANDLE_H / 2f, hx + Spec.HANDLE_W / 2f, hy + Spec.HANDLE_H / 2f, Spec.HANDLE_H / 2f, color)
+    }
+
+    private fun drawMediaBar(c: Canvas2D, p: Panel) {
+        if (p.kind == PanelKind.WEB) return
+        val barY = p.bottom + Spec.MEDIA_BAR_H + 6f
+        val color = if (p.barActive) Palette.ACCENT else Palette.BAR_IDLE
+        val l = p.centerX - Spec.MEDIA_BAR_W / 2f
+        val r = p.centerX + Spec.MEDIA_BAR_W / 2f
+        c.fillRoundRect(l, barY - Spec.MEDIA_BAR_H / 2f, r, barY + Spec.MEDIA_BAR_H / 2f, Spec.MEDIA_BAR_H / 2f, color)
+        val kx = l + (r - l) * p.progress.coerceIn(0f, 1f)
+        c.fillCircle(kx, barY, Spec.MEDIA_KNOB / 2f, Palette.BAR_IDLE)
+    }
+
+    private fun drawControlPill(c: Canvas2D, p: Panel) {
+        val icons = p.pillIcons()
+        val pillW = Spec.CONTROL_PILL_W
+        val cy = p.pillCenterY()
+        val l = p.centerX - pillW / 2f
+        val r = p.centerX + pillW / 2f
+        c.fillRoundRect(l, cy - Spec.CONTROL_PILL_H / 2f, r, cy + Spec.CONTROL_PILL_H / 2f, Spec.CONTROL_PILL_H / 2f, Palette.CHROME_FILL_STRONG)
+        val pitch = (pillW - 28f) / (icons.size - 1).coerceAtLeast(1)
+        val startX = l + 14f
+        icons.forEachIndexed { index, icon ->
+            drawPillIcon(c, icon, startX + pitch * index, cy)
+        }
+    }
+
+    private fun drawPillIcon(c: Canvas2D, icon: PillIcon, x: Float, y: Float) {
+        val g = Spec.CONTROL_GLYPH
+        when (icon) {
+            PillIcon.PLAY -> {
+                c.fillCircle(x, y, Spec.PLAY_CIRCLE / 2f, Palette.GLYPH)
+                c.fillPolygon(
+                    floatArrayOf(x - g * 0.14f, y - g * 0.24f, x + g * 0.26f, y, x - g * 0.14f, y + g * 0.24f),
+                    Palette.BLACK
+                )
+            }
+            PillIcon.PAUSE -> {
+                c.fillCircle(x, y, Spec.PLAY_CIRCLE / 2f, Palette.GLYPH)
+                c.fillRoundRect(x - g * 0.18f, y - g * 0.22f, x - g * 0.04f, y + g * 0.22f, 1.5f, Palette.BLACK)
+                c.fillRoundRect(x + g * 0.04f, y - g * 0.22f, x + g * 0.18f, y + g * 0.22f, 1.5f, Palette.BLACK)
+            }
+            PillIcon.REWIND -> {
+                chevron(c, x + 2f, y, g * 0.26f, 1f)
+                chevron(c, x - 3f, y, g * 0.26f, 1f)
+            }
+            PillIcon.FORWARD -> {
+                chevron(c, x - 2f, y, g * 0.26f, -1f)
+                chevron(c, x + 3f, y, g * 0.26f, -1f)
+            }
+            PillIcon.VOLUME, PillIcon.MUTE -> {
+                val speaker = floatArrayOf(
+                    x - g * 0.30f, y - g * 0.10f,
+                    x - g * 0.12f, y - g * 0.10f,
+                    x + g * 0.06f, y - g * 0.28f,
+                    x + g * 0.06f, y + g * 0.28f,
+                    x - g * 0.12f, y + g * 0.10f,
+                    x - g * 0.30f, y + g * 0.10f
+                )
+                c.fillPolygon(speaker, Palette.GLYPH)
+                if (icon == PillIcon.VOLUME) {
+                    c.strokeCircle(x + g * 0.22f, y, g * 0.20f, Palette.GLYPH, 1.6f)
+                } else {
+                    c.line(x + g * 0.16f, y - g * 0.16f, x + g * 0.36f, y + g * 0.16f, Palette.GLYPH, 1.6f)
+                    c.line(x + g * 0.36f, y - g * 0.16f, x + g * 0.16f, y + g * 0.16f, Palette.GLYPH, 1.6f)
+                }
+            }
+            PillIcon.EXPAND -> {
+                arrow(c, x - 2f, y + 2f, x + g * 0.30f, y - g * 0.30f, Palette.GLYPH)
+                arrow(c, x - 2f, y - 2f, x + g * 0.30f, y + g * 0.30f, Palette.GLYPH)
+            }
+            PillIcon.COLLAPSE -> {
+                arrow(c, x + g * 0.30f, y - g * 0.30f, x - 4f, y + 4f, Palette.GLYPH)
+                arrow(c, x + g * 0.30f, y + g * 0.30f, x - 4f, y - 4f, Palette.GLYPH)
+            }
+            PillIcon.CLOSE -> {
+                c.line(x - g * 0.26f, y - g * 0.26f, x + g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
+                c.line(x + g * 0.26f, y - g * 0.26f, x - g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
+            }
+            PillIcon.BACK -> chevron(c, x, y, g * 0.34f, -1f)
+            PillIcon.RELOAD -> {
+                c.strokeCircle(x, y, g * 0.30f, Palette.GLYPH, 1.8f)
+                c.fillPolygon(
+                    floatArrayOf(x + g * 0.30f, y - g * 0.32f, x + g * 0.44f, y - g * 0.16f, x + g * 0.20f, y - g * 0.12f),
+                    Palette.CHROME_FILL_STRONG
+                )
+            }
+        }
+    }
+
+    private fun chevron(c: Canvas2D, x: Float, y: Float, r: Float, dir: Float) {
+        c.polyline(
+            floatArrayOf(x + r * dir, y - r, x - r * dir, y, x + r * dir, y + r),
+            Palette.GLYPH, 2f
+        )
+    }
+
+    private fun arrow(c: Canvas2D, fromX: Float, fromY: Float, toX: Float, toY: Float, color: Int) {
+        c.line(fromX, fromY, toX, toY, color, 1.8f)
+        val dx = toX - fromX
+        val dy = toY - fromY
+        val len = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (len < 0.01f) return
+        val ux = dx / len
+        val uy = dy / len
+        val head = 5f
+        c.line(toX, toY, toX - ux * head - uy * head * 0.7f, toY - uy * head + ux * head * 0.7f, color, 1.8f)
+        c.line(toX, toY, toX - ux * head + uy * head * 0.7f, toY - uy * head - ux * head * 0.7f, color, 1.8f)
+    }
+
+    private fun doubleArrow(c: Canvas2D, fromX: Float, fromY: Float, toX: Float, toY: Float, color: Int) {
+        c.line(fromX, fromY, toX, toY, color, 1.8f)
+        val dx = toX - fromX
+        val dy = toY - fromY
+        val len = kotlin.math.sqrt(dx * dx + dy * dy)
+        if (len < 0.01f) return
+        val ux = dx / len
+        val uy = dy / len
+        val head = 4.5f
+        for (sign in listOf(1f, -1f)) {
+            val px = if (sign > 0) toX else fromX
+            val py = if (sign > 0) toY else fromY
+            c.line(px, py, px - ux * head * sign - uy * head * 0.7f * sign, py - uy * head * sign + ux * head * 0.7f * sign, color, 1.8f)
+            c.line(px, py, px - ux * head * sign + uy * head * 0.7f * sign, py - uy * head * sign - ux * head * 0.7f * sign, color, 1.8f)
+        }
+    }
+
+    private fun drawBracket(c: Canvas2D, p: Panel) {
+        val arm = Spec.BRACKET_ARM
+        val x = p.right + 6f
+        val y = p.bottom + 6f
+        c.polyline(floatArrayOf(x - arm, y, x, y, x, y - arm), Palette.SELECTION, Spec.BRACKET_STROKE)
+    }
+
+    // ---------------------------------------------------------------- launcher
+
+    private fun drawLauncher(c: Canvas2D, state: LauncherState) {
+        val page = LauncherCatalog.pages[state.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
+        val a = state.alpha
+        // Top pill with three glyphs, the middle one (environments) active.
+        val pillL = Spec.REF_W / 2f - Spec.TOP_PILL_W / 2f
+        val pillR = Spec.REF_W / 2f + Spec.TOP_PILL_W / 2f
+        c.fillRoundRect(pillL, Spec.TOP_PILL_Y - Spec.TOP_PILL_H / 2f, pillR, Spec.TOP_PILL_Y + Spec.TOP_PILL_H / 2f, Spec.TOP_PILL_H / 2f, alphaOf(Palette.CHROME_FILL_STRONG, a))
+        val gx = Spec.REF_W / 2f
+        listGlyph(c, gx - 34f, Spec.TOP_PILL_Y, a)
+        mountainGlyph(c, gx, Spec.TOP_PILL_Y, a, active = true)
+        gridGlyph(c, gx + 34f, Spec.TOP_PILL_Y, a)
+
+        val slots = Gestures.launcherSlots(page.tiles.size)
+        page.tiles.forEachIndexed { index, tile ->
+            val (x, y) = slots[index]
+            c.fillCircle(x, y, Spec.ICON_D / 2f, alphaOf(tile.fill, a))
+            drawTileGlyph(c, tile.glyph, x, y, a, tile.glyphColor)
+            if (tile.glyph == TileGlyph.GAME_DARK || tile.glyph == TileGlyph.GAME_PUZZLE) {
+                c.text(tile.label, x, y + Spec.ICON_D / 2f + Spec.ICON_LABEL_GAP, Spec.ICON_LABEL, alphaOf(Palette.GLYPH, a), TextAlign.CENTER)
+            }
+        }
+
+        // Action pills
+        val gap = 10f
+        val totalW = Spec.ACTION_PILL_W * 2f + gap
+        val startX = Spec.REF_W / 2f - totalW / 2f
+        actionPill(c, startX, "خروج", a)
+        actionPill(c, startX + Spec.ACTION_PILL_W + gap, "رتّب قدامي", a)
+
+        // Page arrow
+        chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)
+
+        state.palm?.let { drawPalmButton(c, it, a) }
+    }
+
+    private fun actionPill(c: Canvas2D, left: Float, label: String, alpha: Float) {
+        c.fillRoundRect(left, Spec.ACTION_PILL_Y - Spec.ACTION_PILL_H / 2f, left + Spec.ACTION_PILL_W, Spec.ACTION_PILL_Y + Spec.ACTION_PILL_H / 2f, Spec.ACTION_PILL_H / 2f, alphaOf(Palette.CHROME_FILL_STRONG, alpha))
+        c.text(label, left + Spec.ACTION_PILL_W / 2f, Spec.ACTION_PILL_Y + 4f, 10f, alphaOf(Palette.GLYPH, alpha), TextAlign.CENTER)
+    }
+
+    private fun drawPalmButton(c: Canvas2D, palm: PalmButton, alpha: Float) {
+        val r = Spec.PALM_BUTTON / 2f
+        c.fillCircle(palm.cx, palm.cy, r, alphaOf(Palette.CHROME_FILL_STRONG, alpha))
+        if (palm.launcherOpen) {
+            c.line(palm.cx - 6f, palm.cy - 6f, palm.cx + 6f, palm.cy + 6f, alphaOf(Palette.GLYPH, alpha), 2f)
+            c.line(palm.cx + 6f, palm.cy - 6f, palm.cx - 6f, palm.cy + 6f, alphaOf(Palette.GLYPH, alpha), 2f)
+        } else {
+            gridGlyph(c, palm.cx, palm.cy, alpha)
+        }
+    }
+
+    private fun listGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float) {
+        for (i in -1..1) {
+            c.line(x - 7f, y + i * 5f, x + 7f, y + i * 5f, alphaOf(Palette.GLYPH_DIM, alpha), 1.6f)
+        }
+    }
+
+    private fun mountainGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float, active: Boolean) {
+        val color = if (active) Palette.GLYPH else alphaOf(Palette.GLYPH_DIM, alpha)
+        c.polyline(floatArrayOf(x - 8f, y + 5f, x - 1f, y - 6f, x + 4f, y + 5f), color, 1.6f)
+        c.polyline(floatArrayOf(x + 1f, y + 5f, x + 6f, y - 1f, x + 9f, y + 5f), color, 1.6f)
+    }
+
+    private fun gridGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float) {
+        val s = 3.4f
+        for (dx in listOf(-1f, 1f)) {
+            for (dy in listOf(-1f, 1f)) {
+                c.fillRoundRect(x + dx * 5f - s, y + dy * 5f - s, x + dx * 5f + s, y + dy * 5f + s, 1.2f, alphaOf(Palette.GLYPH, alpha))
+            }
+        }
+    }
+
+    private fun drawTileGlyph(c: Canvas2D, glyph: TileGlyph, x: Float, y: Float, alpha: Float, color: Int) {
+        val ink = alphaOf(color, alpha)
+        when (glyph) {
+            TileGlyph.CHAT -> {
+                c.strokeCircle(x, y, 9f, ink, 2f)
+                c.line(x - 6f, y + 8f, x - 2f, y + 4f, ink, 2f)
+            }
+            TileGlyph.WHATSAPP -> {
+                c.strokeCircle(x, y, 10f, ink, 2f)
+                c.line(x - 7f, y + 7f, x - 3f, y + 3f, ink, 2f)
+            }
+            TileGlyph.NOTE -> {
+                c.fillRoundRect(x - 2.5f, y - 11f, x + 2.5f, y + 4f, 2f, ink)
+                c.fillCircle(x + 4f, y + 5f, 4f, ink)
+            }
+            TileGlyph.CAMERA -> {
+                c.strokeRoundRect(x - 10f, y - 7f, x + 10f, y + 7f, 3f, ink, 2f)
+                c.strokeCircle(x, y, 4f, ink, 2f)
+            }
+            TileGlyph.PLAY -> {
+                c.fillPolygon(floatArrayOf(x - 5f, y - 8f, x + 8f, y, x - 5f, y + 8f), ink)
+            }
+            TileGlyph.PHOTOS -> {
+                c.strokeRoundRect(x - 10f, y - 9f, x + 10f, y + 9f, 2.5f, ink, 2f)
+                c.fillPolygon(floatArrayOf(x - 8f, y + 7f, x - 1f, y - 3f, x + 4f, y + 3f, x + 7f, y - 1f, x + 9f, y + 7f), ink)
+            }
+            TileGlyph.COMPASS -> {
+                c.strokeCircle(x, y, 10f, ink, 2f)
+                c.fillPolygon(floatArrayOf(x - 3f, y + 3f, x, y - 6f, x + 3f, y - 3f, x, y + 6f), ink)
+            }
+            TileGlyph.ASTERISK -> {
+                for (i in 0 until 6) {
+                    val a = Math.toRadians(i * 60.0)
+                    c.line(x, y, x + (cos(a) * 10).toFloat(), y + (sin(a) * 10).toFloat(), ink, 2f)
+                }
+            }
+            TileGlyph.SPARKLE -> {
+                c.fillPolygon(floatArrayOf(x, y - 11f, x + 3f, y - 3f, x + 11f, y, x + 3f, y + 3f, x, y + 11f, x - 3f, y + 3f, x - 11f, y, x - 3f, y - 3f), ink)
+            }
+            TileGlyph.GAME_DARK -> {
+                c.strokeRoundRect(x - 11f, y - 8f, x + 11f, y + 8f, 5f, ink, 2f)
+                c.line(x - 5f, y, x - 1f, y, ink, 2f)
+                c.line(x - 3f, y - 2f, x - 3f, y + 2f, ink, 2f)
+                c.fillCircle(x + 5f, y, 1.8f, ink)
+            }
+            TileGlyph.GAME_PUZZLE -> {
+                for (i in 0 until 3) {
+                    for (j in 0 until 3) {
+                        c.fillRoundRect(x - 9f + i * 6.4f, y - 9f + j * 6.4f, x - 9f + i * 6.4f + 5f, y - 9f + j * 6.4f + 5f, 1f, ink)
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- cursor and hand
+
+    private fun drawCursor(c: Canvas2D, cursor: CursorState) {
+        val cx = Spec.REF_W / 2f
+        val cy = Spec.REF_H / 2f
+        val r = Spec.CURSOR_D / 2f
+        if (cursor.dwellProgress > 0f) {
+            c.fillPie(cx, cy, r, -90f, 360f * cursor.dwellProgress.coerceIn(0f, 1f), Palette.OVERLAY)
+        }
+        c.strokeCircle(cx, cy, r, Palette.GLYPH, Spec.CURSOR_STROKE)
+    }
+
+    private fun drawHand(c: Canvas2D, hand: HandState) {
+        if (hand.glow) {
+            c.fillCircle(hand.pinchX(), hand.pinchY(), Spec.PINCH_GLOW / 2f, Palette.OVERLAY_SOFT)
+        }
+        for (i in hand.bones.indices step 2) {
+            val a = hand.bones[i]
+            val b = hand.bones[i + 1]
+            if (a >= hand.jointCount || b >= hand.jointCount) continue
+            c.line(hand.x(a), hand.y(a), hand.x(b), hand.y(b), Palette.OVERLAY, Spec.BONE_W)
+        }
+        for (i in 0 until hand.jointCount) {
+            val d = if (i == hand.pinchIndex) Spec.PINCH_DOT else Spec.JOINT_D
+            c.fillCircle(hand.x(i), hand.y(i), d / 2f, Palette.OVERLAY)
+        }
+    }
+
+    // ---------------------------------------------------------------- hud and environment menu
+
+    private fun drawHud(c: Canvas2D, hud: HudState) {
+        if (hud.hintLines.isNotEmpty()) {
+            val lineH = Spec.HUD_TEXT * 1.5f
+            val h = hud.hintLines.size * lineH + Spec.HUD_HINT_PAD * 2f
+            val l = Spec.REF_W / 2f - Spec.HUD_HINT_W / 2f
+            val r = Spec.REF_W / 2f + Spec.HUD_HINT_W / 2f
+            val t = Spec.HUD_HINT_Y
+            c.fillRoundRect(l, t, r, t + h, 14f, Palette.HUD_FILL_STRONG)
+            hud.hintLines.forEachIndexed { index, line ->
+                c.text(line, Spec.REF_W / 2f, t + Spec.HUD_HINT_PAD + lineH * (index + 0.75f), Spec.HUD_TEXT, Palette.GLYPH, TextAlign.CENTER)
+            }
+        }
+        if (hud.counter.isNotEmpty()) {
+            val l = Spec.REF_W / 2f - Spec.HUD_COUNTER_W / 2f
+            val r = Spec.REF_W / 2f + Spec.HUD_COUNTER_W / 2f
+            val t = Spec.HUD_COUNTER_Y
+            c.fillRoundRect(l, t, r, t + Spec.HUD_COUNTER_H, Spec.HUD_COUNTER_H / 2f, Palette.HUD_FILL_STRONG)
+            c.text(hud.counter, Spec.REF_W / 2f, t + Spec.HUD_COUNTER_H / 2f + 4.5f, 11f, Palette.GLYPH, TextAlign.CENTER)
+            hud.progress?.let { p ->
+                val barY = t - 14f
+                c.fillRoundRect(l, barY, r, barY + 4f, 2f, 0x55FFFFFF)
+                c.fillRoundRect(l, barY, l + (r - l) * p.coerceIn(0f, 1f), barY + 4f, 2f, Palette.GLYPH)
+            }
+        }
+    }
+
+    private fun drawEnvMenu(c: Canvas2D, selected: Int) {
+        // The room disappears while the menu is open (03 00:34).
+        c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, Palette.BLACK)
+        val pillL = Spec.ENV_LEFT
+        val pillT = 300f
+        c.fillRoundRect(pillL, pillT, pillL + Spec.ENV_PILL_W, pillT + Spec.ENV_PILL_H, Spec.ENV_PILL_H / 2f, Palette.CHROME_FILL_STRONG)
+        listGlyph(c, pillL + 24f, pillT + Spec.ENV_PILL_H / 2f, 1f)
+        mountainGlyph(c, pillL + 60f, pillT + Spec.ENV_PILL_H / 2f, 1f, active = true)
+        gridGlyph(c, pillL + 96f, pillT + Spec.ENV_PILL_H / 2f, 1f)
+
+        Environments.options.forEachIndexed { index, option ->
+            val row = index / 3
+            val col = index % 3
+            val cx = Spec.ENV_LEFT + Spec.ENV_THUMB / 2f + col * Spec.ENV_PITCH
+            val cy = if (row == 0) Spec.ENV_ROW1_Y else Spec.ENV_ROW2_Y
+            val r = Spec.ENV_THUMB / 2f
+            when (option.glyph) {
+                EnvGlyph.PHOTO -> {
+                    c.fillCircle(cx, cy, r, 0xFF6E7C84.toInt())
+                    c.fillRoundRect(cx - r + 3f, cy - r * 0.1f, cx + r - 3f, cy + r - 3f, 6f, 0xFF3E5A48.toInt())
+                    c.fillCircle(cx + r * 0.35f, cy - r * 0.45f, r * 0.22f, 0xFFF0E6C8.toInt())
+                }
+                EnvGlyph.FILM -> {
+                    c.fillCircle(cx, cy, r, 0xFF101014.toInt())
+                    c.strokeRoundRect(cx - 11f, cy - 8f, cx + 11f, cy + 8f, 2.5f, Palette.GLYPH, 1.6f)
+                    for (i in -1..1) {
+                        c.fillCircle(cx + i * 7f, cy - 6f, 1.6f, Palette.GLYPH)
+                        c.fillCircle(cx + i * 7f, cy + 6f, 1.6f, Palette.GLYPH)
+                    }
+                }
+                EnvGlyph.FRAME -> {
+                    c.fillCircle(cx, cy, r, 0xFF1C1C20.toInt())
+                    c.strokeRoundRect(cx - 9f, cy - 7f, cx + 9f, cy + 7f, 2f, Palette.GLYPH, 1.6f)
+                }
+            }
+            if (index == selected) c.strokeCircle(cx, cy, r + 3f, Palette.SELECTION, 2f)
+            c.text(option.label, cx, cy + r + 14f, Spec.ENV_LABEL, Palette.GLYPH, TextAlign.CENTER)
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private fun alphaOf(color: Int, alpha: Float): Int {
+        val a = ((color ushr 24) and 0xFF) * alpha.coerceIn(0f, 1f)
+        return (a.toInt() shl 24) or (color and 0x00FFFFFF)
+    }
+
+    /** A rectangle whose four edges bow outward, the way the wide panels read at 03 00:12. */
+    private fun bulgedRect(l: Float, t: Float, r: Float, b: Float, bow: Float): FloatArray {
+        val steps = 16
+        val pts = ArrayList<Float>(steps * 8 + 8)
+        for (i in 0..steps) {
+            val u = i.toFloat() / steps
+            val x = l + (r - l) * u
+            val y = t - bow * (1f - abs(2f * u - 1f))
+            pts.add(x); pts.add(y)
+        }
+        for (i in 0..steps) {
+            val u = i.toFloat() / steps
+            val y = t + (b - t) * u
+            val x = r + bow * (1f - abs(2f * u - 1f))
+            pts.add(x); pts.add(y)
+        }
+        for (i in steps downTo 0) {
+            val u = i.toFloat() / steps
+            val x = l + (r - l) * u
+            val y = b + bow * (1f - abs(2f * u - 1f))
+            pts.add(x); pts.add(y)
+        }
+        for (i in steps downTo 0) {
+            val u = i.toFloat() / steps
+            val y = t + (b - t) * u
+            val x = l - bow * (1f - abs(2f * u - 1f))
+            pts.add(x); pts.add(y)
+        }
+        return pts.toFloatArray()
+    }
+
+    private fun closeLoop(poly: FloatArray): FloatArray {
+        val out = FloatArray(poly.size + 2)
+        System.arraycopy(poly, 0, out, 0, poly.size)
+        out[poly.size] = poly[0]
+        out[poly.size + 1] = poly[1]
+        return out
+    }
+}

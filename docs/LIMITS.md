@@ -1,0 +1,28 @@
+# Limits
+
+These are limits of the hardware and of the reference material. They must stay written down rather
+than hidden, and no UI text, commit message or report may claim otherwise.
+
+## Hardware
+
+- One rear camera and no depth sensor: no room mesh, no occlusion of panels behind real objects, no
+  positional anchoring that depends on depth. Rotation-only anchoring is what is available.
+- Inside a closed phone-holder viewer the rear camera is often blocked. If passthrough is
+  unavailable, hand tracking is unavailable too. The app must say so in plain Arabic and fall back
+  to gaze plus gamepad.
+- Long passthrough sessions heat the phone and throttle the device.
+- Lens size sets the field of view; a small lens cannot be corrected in software.
+
+## Evidence
+
+- Every hand demonstration in the reference is a single full-frame view. Hands tracked while the
+  phone is inside a viewer is UNKNOWN, not proven.
+- The result of a completed dwell is never shown. The fire moment is INFERRED.
+- No controller, voice search, typing, QR scan or gameplay input is ever shown working.
+- Whether third-party sites are playable is UNKNOWN; only their pages are seen.
+- Latency, frame rate and heat are never measured in the reference.
+
+## This environment
+
+- No Android device or emulator with hardware acceleration here, so on-device gates stay open.
+- Preview images are produced by the app's own painter but are not device captures.

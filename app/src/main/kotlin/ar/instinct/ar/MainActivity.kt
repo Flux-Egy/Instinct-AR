@@ -1,0 +1,142 @@
+package ar.instinct.ar
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import ar.instinct.core.Fixtures
+
+/**
+ * Single activity. Two modes:
+ *  - live: rear camera fills the frame and the interface is drawn over it (the app's normal mode).
+ *  - screenshot: an intent extra "scene" selects a fixed scene and a neutral background, so the same
+ *    UI can be captured deterministically on an emulator. Screenshot mode is a capture aid, not a
+ *    claim that the camera or hand tracking works.
+ */
+class MainActivity : AppCompatActivity(), SensorEventListener {
+
+    private lateinit var overlay: OverlayView
+    private lateinit var previewView: PreviewView
+    private var sensorManager: SensorManager? = null
+    private var baseAzimuth: Float? = null
+    private var sceneName: String? = null
+
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startCamera() else Log.w(TAG, "camera permission denied; interface still draws")
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Full-bleed passthrough: the interface owns the whole frame, with no system bars.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        sceneName = intent?.getStringExtra(EXTRA_SCENE)
+
+        val root = FrameLayout(this)
+        previewView = PreviewView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+        overlay = OverlayView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        root.addView(previewView)
+        root.addView(overlay)
+        setContentView(root)
+
+        if (sceneName != null) {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.byName(sceneName)
+        } else {
+            overlay.scene = Fixtures.launcher
+            requestCamera()
+        }
+        sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
+    }
+
+    private fun requestCamera() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) startCamera() else permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    private fun startCamera() {
+        val providerFuture = ProcessCameraProvider.getInstance(this)
+        providerFuture.addListener({
+            try {
+                val provider = providerFuture.get()
+                val preview = Preview.Builder().build()
+                preview.setSurfaceProvider(previewView.surfaceProvider)
+                provider.unbindAll()
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+            } catch (error: Exception) {
+                // A viewer can block the camera, and some devices have none. Say so and keep drawing.
+                Log.w(TAG, "camera unavailable: ${error.message}")
+                overlay.drawStandInBackground = true
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(this)
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val rotation = FloatArray(9)
+        SensorManager.getRotationMatrixFromVector(rotation, event.values)
+        val orientation = FloatArray(3)
+        SensorManager.getOrientation(rotation, orientation)
+        val azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
+        val base = baseAzimuth ?: azimuth.also { baseAzimuth = it }
+        var delta = azimuth - base
+        while (delta > 180f) delta -= 360f
+        while (delta < -180f) delta += 360f
+        overlay.setYaw(delta)
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    companion object {
+        private const val TAG = "InstinctAR"
+        const val EXTRA_SCENE = "scene"
+    }
+}
