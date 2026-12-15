@@ -59,15 +59,15 @@ over_baseline() { # measured baseline factor slack
   awk -v m="$1" -v b="$2" -v f="$3" -v s="$4" 'BEGIN { exit !(m > b * f + s) }'
 }
 
+# The janky percentage is recorded, not gated. Software rendering puts almost every frame over 16 ms,
+# so the number sits near 90 % and its run-to-run spread on this emulator (82.28 % and 90.29 % for the
+# same code on two runs) is wider than the gap it would need to detect. A tripwire inside its own
+# noise is worse than no tripwire: it turns ordinary variance into a red run and teaches everyone to
+# ignore the gate. Frame time at the 95th percentile is the metric that still separates a regression
+# from noise, and that one is gated.
 check_janky() { # measured baseline label
   [ -z "$1" ] && return
-  local limit
-  limit=$(awk -v b="$2" -v s="$JANKY_SLACK_PCT" 'BEGIN { printf "%.2f", b + s }')
-  if awk -v m="$1" -v l="$limit" 'BEGIN { exit !(m > l) }'; then
-    fail "$3: janky frames ${1}% is past the baseline ${2}% plus ${JANKY_SLACK_PCT} points (limit ${limit}%)"
-  else
-    note "$3: janky frames ${1}% (baseline ${2}%, limit ${limit}%)"
-  fi
+  note "$3: janky frames ${1}% (baseline ${2}%, recorded only)"
 }
 
 check_p95() { # measured baseline label

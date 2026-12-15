@@ -12,7 +12,7 @@ scene captures, after them and before the signed stable build is checked.
 | Measurement | How | Budget |
 | --- | --- | --- |
 | Cold start | `am start -W` three times from a force-stopped process, median of `TotalTime` | baseline times 1.4 plus 300 ms |
-| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | baseline plus 10 points janky, baseline times 1.5 plus 30 ms at the 95th percentile |
+| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | baseline times 1.5 plus 30 ms at the 95th percentile |
 | Frame budget, panel | panel opened, dragged, resized and closed, then `dumpsys gfxinfo` | same |
 | Memory | `dumpsys meminfo` at the first and sixth open and close round | +12000 kB |
 | Background | video panel playing, home, then back to the app | the clip pauses and resumes, the process never restarts |
@@ -30,7 +30,10 @@ Two different things are being written down, and they must not be confused.
 - **Recorded baseline, for the gate:** `scripts/stability-baseline.env` holds cold start, janky
   percentage and 95th percentile for both scenarios, measured on this emulator in run 49514221642.
   The gate fails when a run moves past that baseline by more than its tolerance (cold start times
-  1.4 plus 300 ms, janky plus 10 points, 95th percentile times 1.5 plus 30 ms). Updating the file is
+  1.4 plus 300 ms, 95th percentile times 1.5 plus 30 ms). The janky percentage is recorded but not
+  gated: on software rendering nearly every frame is over 16 ms, so the number sits near 90 % and
+  its spread between two runs of the same code was eight points, wider than anything it would need
+  to detect. A tripwire inside its own noise teaches everyone to ignore the gate. Updating the file is
   a deliberate act that needs a run id and an explanation in the same commit, and no tolerance is
   ever widened to make a red run green.
 - **Absolute, and it stays absolute:** memory growth, because it is a delta measured inside one run
