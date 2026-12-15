@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var addedApps: AddedApps
     private lateinit var arrangement: ArrangementStore
     private lateinit var videoContent: VideoPanelView
+    private lateinit var appContent: AppPanelView
     private var expandedFrom: Panel? = null
     private val backdrop = BackdropBlur()
 
@@ -181,12 +182,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             layoutParams = FrameLayout.LayoutParams(1, 1)
             visibility = View.GONE
         }
+        appContent = AppPanelView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
+            onOpenFullScreen = { packageName ->
+                closePanel()
+                apps.open(packageName)
+            }
+        }
         root.addView(previewView)
         root.addView(overlay)
         // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
         // clear of it, which leaves the handle, the bracket and the pill on the overlay for dragging.
         root.addView(panelContent)
         root.addView(videoContent)
+        root.addView(appContent)
         setContentView(root)
         // The first sync in openWebPanel can run before the overlay has a width, so the page is
         // hidden then. The overlay's first layout, and every later one, brings it back.
@@ -226,6 +236,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             // CI reach the panel's own failure state on purpose.
             overlay.scene = Fixtures.launcher
             overlay.post { openVideoPanel(assetArg ?: VIDEO_ASSET) }
+        }
+
+        if (sceneName == "apppanel") {
+            // Capture aid: an installed app inside a panel, so CI can show whether it renders there.
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post { openAppPanel(packageArg ?: "com.android.settings") }
         }
 
         if (sceneName == "addapps") {
@@ -333,11 +350,42 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         overlay.post { syncPanelContent() }
     }
 
+    /**
+     * Opens an installed app inside a floating panel, where the platform allows it. The app runs on
+     * a display of its own and the panel shows that display; if it refuses to render there, the
+     * panel says so in Arabic and offers the app on the full screen instead.
+     */
+    private fun openAppPanel(packageName: String) {
+        val saved = if (sceneName == null) arrangement.load() else null
+        val panel = Panel(
+            id = "app",
+            kind = PanelKind.WEB,
+            centerX = saved?.centerX ?: (Spec.REF_W / 2f),
+            centerY = saved?.centerY ?: 430f,
+            width = saved?.width ?: 520f,
+            height = saved?.height ?: 330f,
+            focused = true,
+            curved = true,
+            barActive = true,
+            title = apps.labelOf(packageName),
+            contentPackage = packageName
+        )
+        // The launcher gives the frame up when a panel opens: tiles must never sit on panel content.
+        overlay.scene = overlay.scene.copy(panels = listOf(panel), launcher = null)
+        syncPanelContent()
+        overlay.post {
+            syncPanelContent()
+            // The panel rectangle has to be laid out before a display can be sized to it.
+            appContent.post { appContent.open(packageName) }
+        }
+    }
+
     /** Keeps the real content view on top of the panel the painter draws, including the yaw shift. */
     private fun syncPanelContent() {
         val panels = overlay.scene.panels
         placeContent(panelContent, panels.firstOrNull { it.contentUrl != null }, "panel content")
         placeContent(videoContent, panels.firstOrNull { it.kind == PanelKind.VIDEO }, "video content")
+        placeContent(appContent, panels.firstOrNull { it.contentPackage != null }, "app content")
     }
 
     /** Puts a real content view exactly over the panel the painter draws for it. */
@@ -455,6 +503,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun closePanel() {
         overlay.removeCallbacks(progressTick)
         videoContent.release()
+        appContent.release()
         panelContent.clear()
         expandedFrom = null
         overlay.scene = overlay.scene.copy(panels = emptyList(), launcher = Fixtures.launcher.launcher)
@@ -512,9 +561,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         list.adapter = adapter
         val dialog = AlertDialog.Builder(this)
             .setTitle("إضافة تطبيقات")
+            .setMessage("اضغط مطوّلاً على تطبيق لفتحه داخل لوحة")
             .setView(list)
             .setNegativeButton("إغلاق", null)
             .create()
+        // A long press on a row opens that app inside a panel, which is where the platform allows
+        // an installed app to be shown without leaving the interface.
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val packageName = installed[position].packageName
+            Log.i(TAG, "picker open in panel $packageName")
+            dialog.dismiss()
+            openAppPanel(packageName)
+            true
+        }
         list.setOnItemClickListener { _, _, position, _ ->
             val packageName = installed[position].packageName
             if (packageName in pinned) {
@@ -640,6 +699,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         overlay.removeCallbacks(progressTick)
         videoContent.release()
         videoContent.destroy()
+        appContent.destroy()
         panelContent.destroy()
         super.onDestroy()
     }

@@ -26,7 +26,13 @@ data class Panel(
     val muted: Boolean = false,
     val title: String = "",
     /** When set, the phone shows real content (a web page or a video) inside this panel. */
-    val contentUrl: String? = null
+    val contentUrl: String? = null,
+    /**
+     * When set, that installed app runs on a display of its own and this panel shows that display.
+     * Android cannot move another app's window into a view, so the app keeps its own window and
+     * renders onto a virtual display instead.
+     */
+    val contentPackage: String? = null
 ) {
     val left: Float get() = centerX - width / 2f
     val top: Float get() = centerY - height / 2f
@@ -38,7 +44,12 @@ data class Panel(
     fun pillCenterY(): Float =
         if (pillBelow) bottom + Spec.CONTROL_PILL_H / 2f + 6f else top - Spec.CONTROL_PILL_H / 2f - 6f
 
-    fun pillIcons(): List<PillIcon> = when (kind) {
+    fun pillIcons(): List<PillIcon> =
+        if (contentPackage != null) {
+            // An app in a panel has no clip to scrub and no page to reload, so the pill carries only
+            // what acts on the panel itself.
+            listOf(PillIcon.EXPAND, PillIcon.COLLAPSE, PillIcon.CLOSE)
+        } else when (kind) {
         PanelKind.WEB -> listOf(PillIcon.BACK, PillIcon.RELOAD, PillIcon.EXPAND, PillIcon.CLOSE)
         else -> listOf(
             PillIcon.REWIND,

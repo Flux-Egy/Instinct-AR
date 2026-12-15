@@ -29,6 +29,18 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   and remain draggable; a drag started inside that inset area reaches the page, not the frame.
 - The panel body is only transparent where the page sits. Captures taken before the page paints show
   an empty frame; that is a timing artefact of the capture, not a missing panel.
+- A web panel says what it is doing: a loading state while the page loads, and an error state with a
+  retry control when the main frame cannot be reached. The WebView's own error page is never shown
+  as if it were the page.
+- Zoom: pinch is enabled but only double-tap zoom is proven in CI, because `adb shell input` cannot
+  make a two-finger gesture. Pinch on a real phone is UNKNOWN until someone tries it.
+- An app inside a panel renders on a virtual display. An app that is not resizable, an app whose
+  window is marked secure (most video apps), and an app that refuses another display either do not
+  launch there or render nothing. The panel then says `التطبيق لا يظهر داخل اللوحة` and offers
+  `افتحه على الشاشة`, so the path is never a dead end. Which apps work is per app and is not
+  claimed in advance.
+- Keys and gestures inside a panel-hosted app are the app's own; the interface does not forward
+  back to it. Back closes the panel, which also stops the app on that display.
 
 ## This environment
 

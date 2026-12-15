@@ -32,13 +32,32 @@ check() { # check <label> <pattern> <file>
 }
 
 echo "== web panel: the page is loading =="
-# 10.255.255.1 answers no connection and never refuses one, so the page sits in its loading state
-# long enough to capture. This is the state a user sees on a slow page, made repeatable.
-start logs/launch-web-loading.txt --es scene webpanel --es url 'http://10.255.255.1/'
-sleep 5
+# A listener that accepts the connection and never answers, put on the emulator's own loopback with
+# adb reverse. The app makes an ordinary http request and the page never finishes, which is exactly
+# what a slow page looks like, made repeatable. An unroutable address is not enough: the emulator's
+# network stack answers it with an immediate failure, so the panel goes straight to its error state.
+python3 - <<'STALL' &
+import socket
+server = socket.socket()
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", 8099))
+server.listen(8)
+held = []
+while True:
+    conn, _ = server.accept()
+    held.append(conn)
+STALL
+STALLER=$!
+sleep 1
+adb reverse tcp:8099 tcp:8099 >/dev/null 2>&1 || true
+start logs/launch-web-loading.txt --es scene webpanel --es url 'http://127.0.0.1:8099/slow'
+sleep 6
 adb exec-out screencap -p > screenshots/web-loading.png || true
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
+kill "$STALLER" 2>/dev/null || true
+adb reverse --remove tcp:8099 >/dev/null 2>&1 || true
+adb shell am force-stop "$PKG"
 
 echo "== web panel: the page cannot be reached, then retry =="
 # Port 9 refuses the connection immediately, which is the error path rather than a slow one.
@@ -66,12 +85,22 @@ adb shell input swipe 288 500 288 330 400 || true
 sleep 3
 adb exec-out screencap -p > screenshots/web-scrolled.png || true
 adb logcat -d -s InstinctWeb > logs/web-scrolled.txt 2>&1 || true
-# Two taps in one shell command land inside the double-tap window, which zooms the page in.
-adb shell "input tap 288 430; input tap 288 430" || true
+adb logcat -d -b crash > logs/crash-web-scroll.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
+echo "== web panel: a page zooms =="
+# Double-tap zoom only applies to a page wider than the viewport. example.com has no viewport meta,
+# so it lays out wide and the double tap zooms in instead of following a link; on the Wikipedia page
+# the same double tap landed on a link and navigated, which is why this gets its own page and its
+# own launch.
+start logs/launch-web-zoom.txt --es scene webpanel --es url 'https://example.com'
+sleep 10
+adb logcat -d -s InstinctWeb > logs/web-zoom-before.txt 2>&1 || true
+adb shell "input tap 500 520; input tap 500 520" || true
 sleep 3
 adb exec-out screencap -p > screenshots/web-zoomed.png || true
 adb logcat -d -s InstinctWeb > logs/web-zoomed.txt 2>&1 || true
-adb logcat -d -b crash > logs/crash-web-scroll.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-web-zoom.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
 echo "== video panel: mute, then unmute =="
@@ -121,13 +150,32 @@ echo "pid after the video error state: $(adb shell pidof "$PKG" || echo none)" >
 adb logcat -d -b crash > logs/crash-video-error.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
+echo "== an installed app inside a panel =="
+start logs/launch-app-panel.txt --es scene apppanel --es pkg com.android.settings
+sleep 10
+adb exec-out screencap -p > screenshots/app-panel.png || true
+adb logcat -d -s InstinctAppPanel > logs/app-panel.txt 2>&1 || true
+# Which display the system actually put the app on: a panel-hosted app resumes on a display other
+# than the phone's own, and our own activity stays resumed on display 0.
+adb shell dumpsys activity activities > logs/app-panel-activities.txt 2>&1 || true
+grep -E "^ *Display #|mResumedActivity|topResumedActivity" logs/app-panel-activities.txt \
+  | head -20 > logs/app-panel-displays.txt 2>&1 || true
+echo "pid with an app in a panel: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
+adb logcat -d -b crash > logs/crash-app-panel.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
 echo "== what this run actually produced =="
-check web-loading "web state loading" logs/web-loading.txt
+if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
+   ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
+  echo "CHECK ok web-loading" | tee -a logs/panel-checks.txt
+else
+  echo "CHECK missing web-loading (the panel left its loading state during the capture)" | tee -a logs/panel-checks.txt
+fi
 check web-error "web state error" logs/web-error.txt
 check web-retry "web retry tap" logs/web-error-retry.txt
 check web-ready "web state ready" logs/web-scroll-before.txt
 check web-scrolled "web metric y=[1-9]" logs/web-scrolled.txt
-first_scale=$(grep -o 'scale=[0-9.]*' logs/web-scroll-before.txt 2>/dev/null | head -1 | cut -d= -f2)
+first_scale=$(grep -o 'scale=[0-9.]*' logs/web-zoom-before.txt 2>/dev/null | tail -1 | cut -d= -f2)
 last_scale=$(grep -o 'scale=[0-9.]*' logs/web-zoomed.txt 2>/dev/null | tail -1 | cut -d= -f2)
 if [ -n "$first_scale" ] && [ -n "$last_scale" ] && [ "$first_scale" != "$last_scale" ]; then
   echo "CHECK ok web-zoom $first_scale -> $last_scale" | tee -a logs/panel-checks.txt
@@ -140,10 +188,14 @@ check video-seek-forward "video seek" logs/video-seek-forward.txt
 check video-seek-back "video seek" logs/video-seek-back.txt
 check video-error "video state error" logs/video-error.txt
 check video-retry "video retry tap" logs/video-error-retry.txt
+check app-panel "app panel .* launched=true" logs/app-panel.txt
+check app-panel-display "Display #1" logs/app-panel-displays.txt
 
 crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
-         logs/crash-video-mute.txt logs/crash-video-seek.txt logs/crash-video-error.txt; do
+         logs/crash-web-zoom.txt logs/crash-video-mute.txt logs/crash-video-seek.txt \
+         logs/crash-video-error.txt \
+         logs/crash-app-panel.txt; do
   if grep -q . "$f" 2>/dev/null; then
     crashes=$((crashes + 1))
     echo "CHECK crash $f" | tee -a logs/panel-checks.txt

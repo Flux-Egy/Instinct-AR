@@ -70,12 +70,15 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val alpha = if (p.focused) 1f else 0.85f
         // Content
         c.save()
-        if (p.contentUrl == null) {
+        // A panel that hosts a real page, a real clip or a real app leaves its body to that view:
+        // anything painted here would sit under it, and a hint drawn under a transparent window
+        // would show through the app.
+        if (p.contentUrl == null && p.contentPackage == null) {
             c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
             if (p.curved) drawCurvature(c, p, alpha)
         }
         c.strokeRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(Palette.CONTENT_EDGE, alpha), Theme.STROKE_HAIRLINE)
-        if (p.contentUrl == null) drawContentHint(c, p, alpha)
+        if (p.contentUrl == null && p.contentPackage == null) drawContentHint(c, p, alpha)
         c.restore()
 
         if (!p.focused) {

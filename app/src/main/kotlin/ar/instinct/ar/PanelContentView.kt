@@ -78,6 +78,14 @@ class PanelContentView(context: Context) : FrameLayout(context) {
             text = "إعادة المحاولة"
             textSize = 15f
             isAllCaps = false
+            setTextColor(Color.WHITE)
+            // A pill on the light card, so the control belongs to this interface rather than to the
+            // platform's default grey button.
+            background = GradientDrawable().apply {
+                setColor(0xFF141416.toInt())
+                cornerRadius = dp(23).toFloat()
+            }
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(dp(190), dp(46)).apply { topMargin = dp(16) }
             setOnClickListener {
                 Log.i(TAG, "web retry tap")

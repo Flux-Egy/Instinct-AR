@@ -86,6 +86,14 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 | Video panel plays | scene `videopanel` | `videopanel.png`, `logs/video.txt` |
 | Panel pill: play or pause | tap glyph 1 | `videopanel-paused.png`, `logs/video-actions.txt` |
 | Panel pill: close | tap the red X | `videopanel-closed.png` |
+| Web panel: loading state | page pointed at a listener that accepts and never answers | `web-loading.png`, `logs/web-loading.txt` |
+| Web panel: unreachable page, then retry | page pointed at a refused port, then tap the retry control | `web-error.png`, `web-error-retry.png`, `logs/web-error-retry.txt` |
+| Web panel: a real page scrolls | swipe inside the content rectangle | `web-scrolled.png`, `logs/web-scrolled.txt` (`web metric y=`) |
+| Web panel: a real page zooms | double tap on a page that lays out wider than the panel | `web-zoomed.png`, `logs/web-zoomed.txt` (`scale=`) |
+| Video panel: mute and unmute | tap the volume glyph twice | `video-muted.png`, `video-unmuted.png`, `logs/video-muted.txt` |
+| Video panel: seek forward and back | tap the forward glyph, then rewind | `video-seek-forward.png`, `video-seek-back.png`, `logs/video-seek-forward.txt` |
+| Video panel: a clip that will not play | clip extra pointing at a missing asset | `video-error.png`, `logs/video-error.txt` |
+| An installed app inside a panel | scene `apppanel` with `pkg`, plus a long press on a picker row | `app-panel.png`, `logs/app-panel.txt`, `logs/app-panel-displays.txt` |
 
 ## Update: touch, for a phone held in the hand
 
@@ -121,3 +129,27 @@ across, and the box that wins a touch is the highest-priority one, then the one 
 
 Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
 passthrough on a real phone. See `docs/LIMITS.md`.
+
+## Panel content: what the panel says and what it can do
+
+`scripts/capture-panels.sh` holds the panel-content steps and prints one `CHECK ok` or
+`CHECK missing` line per path into `logs/panel-checks.txt`, so a reader sees which of these the run
+actually produced instead of inferring it from a picture.
+
+- A web panel has three states of its own. While a page loads it shows `جارٍ تحميل الصفحة`. When the
+  main frame cannot be reached it shows `تعذّر تحميل الصفحة` with `تحقّق من الاتصال ثم أعد المحاولة`
+  and a retry control, and it holds that state rather than letting the WebView's own error page pass
+  for a loaded page. A slow page and a dead host used to look the same: a blank white rectangle.
+- The page itself scrolls and zooms. The content view sits above the painter inside the panel's
+  content rectangle, and the handle, corner bracket and control pill all sit outside it, so a drag
+  started on the page belongs to the page. Zoom is on, with the platform's zoom buttons hidden so
+  the panel chrome stays the only chrome; the run proves it with a double tap, which is the only
+  zoom gesture `adb shell input` can make.
+- The panel logs `web metric y=.. scale=..` whenever the page's scroll offset or viewport scale
+  changes, which is what makes the scroll and zoom captures evidence rather than a picture.
+- A video panel says `تعذّر تشغيل الفيديو` when the clip will not play, with `إعادة المحاولة`, and
+  logs `video mute on|off`, `video seek <from>-><to> of <duration>` and `video play|pause at <ms>`.
+- An installed app can run inside a panel: the app gets a virtual display of its own and the panel
+  shows that display. `logs/app-panel-displays.txt` records which display the app resumed on and
+  whether this app stayed resumed on the phone's own display. See `docs/LIMITS.md` for the apps
+  this does not work for.

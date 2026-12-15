@@ -86,6 +86,12 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
             text = "إعادة المحاولة"
             textSize = 15f
             isAllCaps = false
+            setTextColor(0xFF141416.toInt())
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(23).toFloat()
+            }
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(dp(190), dp(46)).apply { topMargin = dp(16) }
             setOnClickListener {
                 Log.i(TAG, "video retry tap")
