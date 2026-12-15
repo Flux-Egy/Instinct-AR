@@ -22,6 +22,20 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 - Whether third-party sites are playable is UNKNOWN; only their pages are seen.
 - Latency, frame rate and heat are never measured in the reference.
 
+## Rooms
+
+- Nine of the ten environment slots are equirectangular panoramas (CC0, Poly Haven, listed in
+  ASSET-CREDITS.md). They are not the reference's rooms and nothing in them was captured from a
+  phone. The tenth slot, الغرفة, is the phone's own rear camera.
+- The panoramas are shown through a rectilinear row mapping (see `Equirect`), so a room is not
+  stretched toward the top and bottom of the frame. The mapping is done per frame in strips; the
+  horizontal edges of the window are still sampled linearly, which is a small stretch at the sides.
+- The environment menu shows a crop of each room so the slots can be told apart. الغرفة keeps a
+  glyph because the live camera has no still to show.
+- A panel is anchored by rotation only: it turns with the head at 1.45 times the room's own rate, so
+  it reads as nearer than the wall behind it. There is no depth sensor, so walking toward a panel
+  changes neither its size nor its place.
+
 ## Panel content
 
 - A web panel shows a real page in a real WebView above the painted frame. The page is inset from

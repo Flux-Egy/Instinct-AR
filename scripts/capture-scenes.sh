@@ -479,6 +479,114 @@ adb logcat -d -s InstinctAR | grep -E "panel content" > logs/content-corner.txt 
 adb logcat -d -b crash > logs/crash-corner.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== a page scrolls inside its panel and the panel stays put =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webscroll > logs/launch-scroll.txt 2>&1 || true
+sleep 7
+adb exec-out screencap -p > screenshots/scroll-before.png || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-before.txt 2>&1 || true
+# A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
+# and the panel's rectangle must be the same before and after.
+adb shell input swipe 288 500 288 330 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/scroll-after.png || true
+adb logcat -d -s InstinctWeb | grep "page scroll" > logs/page-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
+echo "== camera passthrough: frames, rate, and the palm button over the live room =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-camera.txt 2>&1 || true
+sleep 4
+adb exec-out screencap -p > screenshots/camera-early.png || true
+sleep 12
+adb exec-out screencap -p > screenshots/camera-live.png || true
+# The palm button holds its place beside the lower left of the frame: tap it closed and open again.
+adb shell input tap 150 690 || true
+sleep 2
+adb exec-out screencap -p > screenshots/camera-palm-closed.png || true
+adb shell input tap 150 690 || true
+sleep 2
+adb exec-out screencap -p > screenshots/camera-palm-reopened.png || true
+echo "pid with camera: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
+adb logcat -d -s InstinctAR | grep -E "camera bound|camera stats|camera notice|camera delivered" > logs/camera.txt 2>&1 || true
+adb logcat -d -s InstinctTouch | grep "palm tap" > logs/camera-palm.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-camera.txt 2>&1 || true
+adb logcat -d > logs/logcat-camera.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== all ten environment slots, tapped in the menu =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+: > logs/env-slots.txt
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-env-slots.txt 2>&1 || true
+sleep 6
+for slot in 0 1 2 3 4 5 6 7 8 9; do
+  # Five slots a row from x 47.5 with a 66 pitch, rows at y 420 and y 520.
+  col=$((slot % 5))
+  if [ "$slot" -lt 5 ]; then row=420; else row=520; fi
+  x=$((47 + col * 66))
+  adb shell input tap 288 258 || true
+  sleep 2
+  if [ "$slot" = "0" ]; then adb exec-out screencap -p > screenshots/room-menu.png || true; fi
+  adb shell input tap "$x" "$row" || true
+  sleep 3
+  adb exec-out screencap -p > "screenshots/room-slot-$slot.png" || true
+  adb logcat -d -s InstinctAR | grep "environment selected" | tail -1 >> logs/env-slots.txt 2>&1 || true
+  adb logcat -c || true
+done
+echo "slots logged: $(wc -l < logs/env-slots.txt)" >> logs/env-slots.txt
+adb logcat -d -b crash > logs/crash-env-slots.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a panel holds its place in the room as the head turns =="
+: > logs/anchor.txt
+anchor_fail=0
+for yaw in 0 10 -10 30; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel --es env beach --es yaw "$yaw" > /dev/null 2>&1 || true
+  sleep 7
+  adb exec-out screencap -p > "screenshots/anchor-yaw-$yaw.png" || true
+  adb logcat -d -s InstinctAR | grep -E "anchor yaw|panel content" >> logs/anchor.txt 2>&1 || true
+done
+# The real page has to sit inside the frame the room moved with it: four pixels in from each edge.
+python3 - logs/anchor.txt > logs/anchor-check.txt 2>&1 <<'PY'
+import re, sys
+panel = None
+content = None
+for line in open(sys.argv[1]).read().splitlines():
+    m = re.search(r"anchor yaw=(-?[\d.]+) panel=(-?\d+),(-?\d+),(-?\d+),(-?\d+)", line)
+    if m:
+        panel = (float(m.group(1)), tuple(int(m.group(i)) for i in range(2, 6)))
+    c = re.search(r"panel content (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
+    if c:
+        content = tuple(int(c.group(i)) for i in range(1, 5))
+if not panel or not content:
+    print("missing anchor or content line in logs/anchor.txt")
+    raise SystemExit(1)
+yaw, (left, top, right, bottom) = panel
+w, h, cx, cy = content
+print(f"yaw {yaw}: frame {left},{top},{right},{bottom}, page {w}x{h} at {cx},{cy}")
+ok = cx == left + 4 and cy == top + 4
+print("page sits inside the turned frame" if ok else "MISMATCH: the page did not follow its frame")
+raise SystemExit(0 if ok else 1)
+PY
+anchor_fail=$?
+echo "anchor check exit=$anchor_fail" >> logs/anchor-check.txt
+adb logcat -d -b crash > logs/crash-anchor.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== screenshots =="
 ls -la screenshots
+if [ "$anchor_fail" != "0" ]; then
+  echo "the page did not follow its frame"
+  exit 1
+fi
 exit 0

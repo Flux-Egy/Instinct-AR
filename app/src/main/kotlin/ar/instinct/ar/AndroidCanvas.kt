@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import ar.instinct.core.Canvas2D
+import ar.instinct.core.Equirect
 import ar.instinct.core.TextAlign
 import ar.instinct.core.TextWeight
 
@@ -247,23 +248,49 @@ class AndroidCanvas(
 
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return
-        val srcW = (pano.width * (fovDeg / 360f)).toInt().coerceAtLeast(1)
-        val srcH = (srcW * ((db - dt) / (dr - dl))).toInt().coerceAtMost(pano.height)
-        val srcY = ((pano.height - srcH) * 0.45f).toInt().coerceAtLeast(0)
+        val dstW = dr - dl
+        val dstH = db - dt
+        if (dstW <= 0f || dstH <= 0f) return
+        val srcW = (pano.width * (fovDeg / 360f)).toInt().coerceIn(1, pano.width)
         var srcX = (((yawDeg / 360f) * pano.width + pano.width / 2f) - srcW / 2f).toInt()
         srcX = ((srcX % pano.width) + pano.width) % pano.width
-        val firstW = minOf(srcW, pano.width - srcX)
-        val dstFirst = dl + (dr - dl) * (firstW.toFloat() / srcW)
-        srcRect.set(srcX, srcY, srcX + firstW, srcY + srcH)
-        dstRect.set(dl, dt, dstFirst, db)
+        // The frame is drawn in strips so the rows can follow a rectilinear view instead of the
+        // panorama's own row order; see Equirect.
+        val vFov = Equirect.verticalFovDeg(fovDeg, dstW, dstH)
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
+        for (band in 0 until Equirect.BANDS) {
+            val (rowTop, rowBottom) = Equirect.bandRows(band, Equirect.BANDS, vFov)
+            val srcTop = (rowTop * pano.height).toInt().coerceIn(0, pano.height - 1)
+            val srcBottom = (rowBottom * pano.height).toInt().coerceIn(srcTop + 1, pano.height)
+            val bandTop = dt + dstH * band / Equirect.BANDS
+            val bandBottom = dt + dstH * (band + 1) / Equirect.BANDS
+            drawPanoBand(pano, srcX, srcW, srcTop, srcBottom, dl, bandTop, dr, bandBottom)
+        }
+    }
+
+    /** One strip of the panorama, wrapped around the seam when the window crosses it. */
+    private fun drawPanoBand(
+        pano: Bitmap,
+        srcX: Int,
+        srcW: Int,
+        srcTop: Int,
+        srcBottom: Int,
+        dl: Float,
+        dt: Float,
+        dr: Float,
+        db: Float
+    ) {
+        val firstW = minOf(srcW, pano.width - srcX)
+        val dstFirst = dl + (dr - dl) * (firstW.toFloat() / srcW)
+        srcRect.set(srcX, srcTop, srcX + firstW, srcBottom)
+        dstRect.set(dl, dt, dstFirst, db)
         canvas.drawBitmap(pano, srcRect, dstRect, paint)
         if (firstW < srcW) {
             val restW = srcW - firstW
             val dstRest = dstFirst + (dr - dl) * (restW.toFloat() / srcW)
-            srcRect.set(0, srcY, restW, srcY + srcH)
+            srcRect.set(0, srcTop, restW, srcBottom)
             dstRect.set(dstFirst, dt, dstRest, db)
             canvas.drawBitmap(pano, srcRect, dstRect, paint)
         }

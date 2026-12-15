@@ -144,3 +144,32 @@ it is drawn on until it is at least 48 dp across
 
 Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
 passthrough on a real phone. See `docs/LIMITS.md`.
+
+## Update: rooms, camera path and anchoring
+
+- Camera work runs on its own thread. Analysis frames are sampled straight out of the camera plane
+  into the 96x170 backdrop, so no full-size bitmap is allocated per frame; the preview is capped at
+  720p and the analysis stream at 480p. A frame the backdrop cannot use is dropped, not queued.
+- Every run logs `camera bound preview=… analysis=…` and a `camera stats frames=… fps=… dropped=…
+  analysisMs=…` line every two seconds, so frame rate is evidence from the log rather than a claim.
+- If the camera binds but never delivers a frame, a five second watchdog shows the same Arabic
+  notice as a refused permission.
+- The environment menu shows a crop of each room instead of one generic picture per kind, and its
+  labels shrink to stay inside their own column.
+- Rooms are drawn through a rectilinear row mapping (`core/…/Equirect.kt`, covered by unit tests),
+  which removes the squash toward the top and bottom of the frame.
+- A panel's real content now follows the turned frame: the page is placed from the scene the painter
+  drew, so turning the head moves the frame and the page together. The head turn is low-passed so
+  sensor noise does not shake the room.
+
+| Path | How it is exercised | Evidence in the artifact |
+| --- | --- | --- |
+| Camera frames arrive and keep arriving | plain `am start`, no extras, 16 seconds | `camera-live.png`, `logs/camera.txt` |
+| Camera frame rate and cost | the `camera stats` lines | `logs/camera.txt` |
+| Palm button over live passthrough | two taps at (150, 690) | `camera-palm-closed.png`, `camera-palm-reopened.png`, `logs/camera-palm.txt` |
+| All ten environment slots | the menu is opened and each slot tapped in turn | `room-menu.png`, `room-slot-0.png` … `room-slot-9.png`, `logs/env-slots.txt` |
+| A panel stays in the room as the head turns | `--es yaw 0/10/-10/30` with a real page open | `anchor-yaw-0.png` … `anchor-yaw-30.png`, `logs/anchor.txt`, `logs/anchor-check.txt` |
+
+The anchoring step is checked, not just captured: `logs/anchor-check.txt` fails the run when the
+page is not four pixels inside the frame the room moved. `--es yaw <degrees>` is a capture aid; the
+live app always follows the rotation sensor.

@@ -101,6 +101,16 @@ class OverlayView(context: Context) : View(context) {
     var drawnScene: Scene = Scene()
         private set
 
+    /**
+     * The scene as it is drawn: panels turned with the head at their own depth, and the selected room
+     * attached. The painter and the panel content placement both read this one value, so a real page
+     * can never sit at a rectangle the chrome has already left behind.
+     */
+    fun currentScene(): Scene {
+        val turned = scene.withYawDegrees(yawDeg, ScenePainter.panelPixelsPerDegree())
+        return if (environment == null) turned else turned.copy(environment = environment, yawDeg = yawDeg)
+    }
+
     var scene: Scene = Scene()
         set(value) {
             field = value
@@ -336,11 +346,7 @@ class OverlayView(context: Context) : View(context) {
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
-        effective = if (environment == null) {
-            scene.withYawDegrees(yawDeg)
-        } else {
-            scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
-        }
+        effective = currentScene()
         drawnScene = effective
         painter.paint(
             AndroidCanvas(canvas, context.assets, apps, backdrop),
