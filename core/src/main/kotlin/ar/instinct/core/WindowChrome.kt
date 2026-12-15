@@ -66,7 +66,8 @@ object ChromeTokens {
      *
      * 84 is the 60 px slot plus 12 px above and below, and the pitch is the same 72 the environment
      * menu already uses, so seven slots sit across the frame. The painted slot is narrower than its
-     * pitch, which leaves the gap that makes two slots read as two.
+     * pitch, which leaves the gap that makes two slots read as two. A slot holds a kind glyph and no
+     * text: every label size that fits a slot put ١ at a size where it reads as a stem.
      */
     const val TASKBAR_H = 84f
     const val TASKBAR_PITCH = 72f
@@ -74,16 +75,6 @@ object ChromeTokens {
     const val TASKBAR_SLOT_H = 60f
     const val TASKBAR_GLYPH = 20f
 
-    /**
-     * The size a slot's numeral is set at, and the one label in the interface larger than any label the
-     * theme holds.
-     *
-     * Measured on a 411 dp frame, as ink, against ١, which is the shortest of the numerals: the theme's
-     * largest label gave 6.1 dp, where ١ is a bare stroke rather than a number; 20 reference px gave
-     * 8.4 dp; 24 gave 9.5. A digit's ink is about 0.55 of its size, so 28 reference px is what clears
-     * 10 dp with room to spare. It only ever sets a single digit, so it needs no room for a word.
-     */
-    const val TASKBAR_LABEL = 28f
 }
 
 /**

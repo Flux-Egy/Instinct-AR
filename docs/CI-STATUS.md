@@ -146,8 +146,8 @@ it is drawn on until it is at least 48 dp across
 | The close button closes the window | tap the title bar's close button | `close-after.png`, `logs/window-close.txt` |
 | A page scrolls inside its window, the window does not move | swipe in the middle of the page | `scroll-after.png`, `logs/page-scroll.txt`, `logs/scroll-rect-*.txt` |
 | The taskbar lists every window and brings one forward | tap the first slot, which belongs to the window behind | `taskbar.png`, `taskbar-raised.png`, `logs/taskbar.txt` |
-| A slot is numbered only when a second window of its kind is open | two web windows and one clip in the strip | `taskbar.png`, `taskbar-411dp.png` |
-| The taskbar's numerals read on a 411 dp phone | the same scene on a 1080x1920 frame at density 420 | `taskbar-411dp.png`, `logs/launch-taskbar-phone.txt` |
+| The strip lists windows in stacking order, with the focused slot plated | two web windows and one clip, no labels | `taskbar.png`, `taskbar-411dp.png` |
+| The strip's glyphs read on a 411 dp phone | the same scene on a 1080x1920 frame at density 420 | `taskbar-411dp.png`, `logs/launch-taskbar-phone.txt` |
 | An expanded window stands in the room when the head turns | expand the window, then turn the head ten degrees | `windowturn.png`, `windowturn-turned.png`, `logs/windowturn.txt`, `logs/windowturn-turned.txt` |
 | The older panel path still resizes from its corner | drag the panel's corner bracket | `corner-resized.png`, `logs/touch-corner.txt` |
 

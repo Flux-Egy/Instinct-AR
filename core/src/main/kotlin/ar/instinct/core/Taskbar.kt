@@ -22,16 +22,6 @@ object Taskbar {
         val kind: WindowKind,
         val minimised: Boolean,
         val focused: Boolean,
-        /** Where the window sits in the strip, from one. */
-        val index: Int,
-        /**
-         * The numeral the slot carries, or null when its kind appears only once.
-         *
-         * A lone window of a kind needs no number: its glyph already says what it is. Only when a second
-         * window of the same kind is open do the slots need telling apart, and then each of them carries
-         * its place in the strip as an Arabic-Indic numeral.
-         */
-        val badge: String?,
         /** The painted slot box. */
         val rect: Frame2,
         /** The whole pitch around the slot, which is its hit box, so two neighbours leave no dead gap. */
@@ -44,8 +34,12 @@ object Taskbar {
     /**
      * One slot per open window, in stacking order so the list does not shuffle under the finger.
      *
-     * Two windows of the same kind carry the same glyph, so every slot is numbered in strip order and
-     * the numeral is what tells them apart. The first window opened keeps ١.
+     * A slot is a glyph and nothing else. Two windows of the same kind carry the same glyph, and that is
+     * allowed to stand: the strip reads left to right in stacking order, the focused window's slot is
+     * plated, and a tap raises the window whose slot was touched, so which is which is answered by
+     * touching rather than by reading. Numerals were tried and dropped: at every size that fits a slot,
+     * Arabic-Indic ١ is a bare stem and reads as a divider, and a label that only works for ٢ is worse
+     * than no label.
      */
     fun slots(desktop: Desktop): List<Slot> {
         val windows = desktop.windows.sortedBy { it.z }
@@ -53,15 +47,12 @@ object Taskbar {
         val pitch = pitchFor(windows.size)
         val slotW = min(ChromeTokens.TASKBAR_SLOT_W, pitch - 4f)
         val row = strip()
-        val kindCounts = windows.groupingBy { it.kind }.eachCount()
         val rowLeft = (Spec.REF_W - pitch * windows.size) / 2f
         return windows.mapIndexed { index, window ->
             val cx = rowLeft + pitch * index + pitch / 2f
             val cy = row.centerY
             Slot(
                 windowId = window.id,
-                index = index + 1,
-                badge = if ((kindCounts[window.kind] ?: 0) > 1) numerals(index + 1) else null,
                 kind = window.kind,
                 minimised = window.minimized,
                 focused = desktop.isFocused(window.id),
@@ -104,24 +95,7 @@ object Taskbar {
                 c.fillRoundRect(r.left, r.top, r.right, r.bottom, ChromeTokens.WINDOW_RADIUS, Palette.OVERLAY_SOFT)
             }
             val ink = if (slot.minimised) Palette.GLYPH_DIM else Palette.GLYPH
-            val badge = slot.badge
-            Glyphs.kindGlyph(
-                c, slot.kind, r.centerX,
-                if (badge == null) r.centerY else r.top + 20f,
-                ChromeTokens.TASKBAR_GLYPH, ink
-            )
-            // A numeral, not a title: at a size that reads, a word needs more width than a slot has,
-            // while a single digit needs none. The glyph says which kind, the numeral which of them.
-            if (badge != null) {
-                c.text(badge, r.centerX, r.bottom - 8f, ChromeTokens.TASKBAR_LABEL, ink, TextAlign.CENTER)
-            }
+            Glyphs.kindGlyph(c, slot.kind, r.centerX, r.centerY, ChromeTokens.TASKBAR_GLYPH, ink)
         }
-    }
-
-    /** [n] in Arabic-Indic numerals, the digits the rest of the interface uses. */
-    fun numerals(n: Int): String {
-        val digits = "٠١٢٣٤٥٦٧٨٩"
-        if (n <= 0) return digits[0].toString()
-        return n.toString().map { digits[it - '0'] }.joinToString("")
     }
 }

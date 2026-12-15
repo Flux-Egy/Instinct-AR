@@ -272,8 +272,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
             overlay.post {
-                // Two windows of the same kind first, so the strip has to number them, then a window of
-                // a kind that appears once, which must carry no number at all.
+                // Two windows of the same kind and one of another: the strip lists them in stacking
+                // order with no labels, so the two identical glyphs are told apart by the plated slot
+                // and by which window a tap raises.
                 openWindow(WindowKind.WEB, url = "https://example.com")
                 openWindow(WindowKind.WEB, appId = "short", url = "https://example.com")
                 openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)

@@ -501,9 +501,10 @@ adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene taskbar > logs/launch-taskbar.txt 2>&1 || true
 sleep 8
 adb exec-out screencap -p > screenshots/taskbar.png || true
-# Three windows: two of the same kind, which the strip numbers ١ and ٢, and a clip that appears once and
-# carries no number. The strip is 84 tall at the bottom of the frame with 72 pitch slots centred, so the
-# first slot's centre is (216, 982), and that slot belongs to the browser, which is behind the others.
+# Three windows, two of the same kind and one of another. The strip carries a glyph per window and no
+# labels, so the two identical glyphs are told apart by the plated slot and by which window a tap raises.
+# The strip is 84 tall at the bottom of the frame with 72 pitch slots centred, so the first slot's centre
+# is (216, 982), and that slot belongs to the browser, which is behind the others.
 adb shell input tap 216 982 || true
 sleep 2
 adb exec-out screencap -p > screenshots/taskbar-raised.png || true

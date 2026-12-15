@@ -474,27 +474,22 @@ class TouchTargetTest {
     }
 
     @Test
-    fun twoWindowsOfTheSameKindAreStillToldApartInTheStrip() {
-        // Two web windows carry the same kind glyph, so the strip numbers every slot in strip order and
-        // the numeral is what tells them apart. Without it the strip lists two identical slots.
+    fun theStripListsWindowsInStackingOrderAndPlatesTheFocusedOne() {
+        // Two web windows carry the same kind glyph, and that is allowed to stand: the strip reads left
+        // to right in stacking order and a tap raises the window whose slot was touched. Numerals were
+        // tried and dropped, because ١ reads as a bare stem at every size a slot can hold.
         val first = Fixtures.browserWindow(z = 1)
         val second = first.copy(id = "win-short", appId = "short", z = 2)
         val desktop = Desktop(listOf(first, second))
         val slots = Taskbar.slots(desktop)
-        assertEquals(2, slots.size)
-        assertEquals(listOf(1, 2), slots.map { it.index }, "slots keep their place in the strip")
-        assertEquals(first.kind, second.kind, "the glyph alone cannot tell these two apart")
-        assertEquals(listOf("١", "٢"), slots.map { it.badge }, "each carries its place as a numeral")
-        // A kind that appears once carries no numeral: its glyph already says what it is.
-        val lone = Taskbar.slots(Desktop(listOf(Fixtures.videoWindow())))
-        assertEquals(1, lone.size)
-        assertNull(lone[0].badge, "a lone window needs no number")
-        // And in a strip of three, only the duplicated pair is numbered, by its place.
-        val mixed = Taskbar.slots(Desktop(listOf(first, second, Fixtures.videoWindow(z = 3))))
-        assertEquals(listOf("١", "٢", null), mixed.map { it.badge })
-        // The one in front is the one the strip marks as focused.
-        assertTrue(slots[1].focused)
-        assertTrue(!slots[0].focused)
+        assertEquals(listOf("browser", "win-short"), slots.map { it.windowId }, "left to right is back to front")
+        assertEquals(first.kind, second.kind, "the two glyphs are the same, on purpose")
+        assertTrue(slots[0].rect.centerX < slots[1].rect.centerX)
+        assertTrue(slots[1].focused && !slots[0].focused, "the front window's slot is the plated one")
+        val hidden = desktop.minimize(second.id)
+        val afterHide = Taskbar.slots(hidden)
+        assertEquals(listOf("browser", "win-short"), afterHide.map { it.windowId })
+        assertTrue(afterHide[1].minimised)
     }
 
     @Test
