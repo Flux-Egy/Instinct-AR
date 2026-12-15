@@ -10,6 +10,12 @@ package ar.instinct.core
 object WindowPainter {
 
     fun paint(c: Canvas2D, desktop: Desktop, chrome: WindowChrome, glass: Boolean = true) {
-        for (w in desktop.visible()) chrome.paint(c, w, desktop.isFocused(w.id), glass)
+        for (w in desktop.visible()) {
+            // The window is drawn on its own plane, so a turned window's chrome leans with the page
+            // inside it instead of standing flat behind a leaning page.
+            val projected = c.pushWindowTransform(w.left, w.top, w.width, w.height, w.tiltDeg)
+            chrome.paint(c, w, desktop.isFocused(w.id), glass)
+            if (projected) c.restore()
+        }
     }
 }

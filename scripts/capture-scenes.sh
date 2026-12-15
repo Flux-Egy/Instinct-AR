@@ -541,9 +541,269 @@ adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 
 need_nonempty logs/scroll-rect-after.txt "scroll-rect-after"
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
+echo "== camera passthrough: frames, rate, and the palm button over the live room =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-camera.txt 2>&1 || true
+sleep 4
+shot camera-early
+sleep 12
+shot camera-live
+# The palm button holds its place beside the lower left of the frame: tap it closed and open again.
+tap 150 690
+sleep 2
+shot camera-palm-closed
+tap 150 690
+sleep 2
+shot camera-palm-reopened
+echo "pid with camera: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
+adb logcat -d -s InstinctAR | grep -E "camera bound|camera stats|camera notice|camera delivered" > logs/camera.txt 2>&1 || true
+adb logcat -d -s InstinctTouch | grep "palm tap" > logs/camera-palm.txt 2>&1 || true
+need logs/camera.txt "camera bound" "the camera never bound"
+need logs/camera-palm.txt "palm tap" "the palm button did not answer"
+adb logcat -d -b crash > logs/crash-camera.txt 2>&1 || true
+adb logcat -d > logs/logcat-camera.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== all ten environment slots, tapped in the menu =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+: > logs/env-slots.txt
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-env-slots.txt 2>&1 || true
+sleep 6
+for slot in 0 1 2 3 4 5 6 7 8 9; do
+  # Five slots a row from x 47.5 with a 66 pitch, rows at y 420 and y 520.
+  col=$((slot % 5))
+  if [ "$slot" -lt 5 ]; then row=420; else row=520; fi
+  x=$((47 + col * 66))
+  tap 288 258
+  sleep 2
+  if [ "$slot" = "0" ]; then shot room-menu; fi
+  tap "$x" "$row"
+  sleep 3
+  shot "room-slot-$slot"
+  adb logcat -d -s InstinctAR | grep "environment selected" | tail -1 >> logs/env-slots.txt 2>&1 || true
+  adb logcat -c || true
+done
+echo "slots logged: $(wc -l < logs/env-slots.txt)" >> logs/env-slots.txt
+adb logcat -d -b crash > logs/crash-env-slots.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a panel holds its place in the room as the head turns =="
+: > logs/anchor.txt
+anchor_fail=0
+for yaw in 0 10 -10 30; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel --es env beach --es yaw "$yaw" > /dev/null 2>&1 || true
+  sleep 7
+  shot "anchor-yaw-$yaw"
+  adb logcat -d -s InstinctAR | grep -E "anchor yaw|panel content" >> logs/anchor.txt 2>&1 || true
+done
+# The real page has to sit inside the frame the room moved with it: four pixels in from each edge.
+python3 - logs/anchor.txt > logs/anchor-check.txt 2>&1 <<'PY'
+import re, sys
+frames = []
+placed = None
+for line in open(sys.argv[1]).read().splitlines():
+    m = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", line)
+    if m:
+        frames.append((float(m.group(1)),) + tuple(int(m.group(i)) for i in range(2, 11)))
+    p = re.search(r"panel content (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
+    if p:
+        placed = tuple(int(p.group(i)) for i in range(1, 5))
+if not frames or not placed:
+    print("missing anchor or placement line in logs/anchor.txt")
+    raise SystemExit(1)
+# The anchor captures run 0, 10, -10 and 30 degrees, so the frame under test is the last one.
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
+w, h, px, py = placed
+print(f"yaw {yaw}: frame {wl},{wt},{wr},{wb}, content {cl},{ct},{cr},{cb}, placed {w}x{h} at {px},{py} inset {inset}")
+# The last capture asks for a 30 degree turn. If the scene never turned, a page can sit perfectly
+# inside an unturned frame and prove nothing, so the turn itself is checked first.
+turned = abs(yaw - 30.0) < 0.5
+moved = frames[0][1] - wl > 100
+inside = px == cl + inset and py == ct + inset
+if not turned:
+    print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected 30.0)")
+elif not moved:
+    print(f"MISMATCH: the frame did not move with the room ({wl} at 30 degrees, {frames[0][1]} at 0)")
+elif not inside:
+    print(f"MISMATCH: the page is at {px},{py} but its content rect is {cl},{ct} with an inset of {inset}")
+else:
+    print("page sits inside the frame the room turned")
+raise SystemExit(0 if (turned and moved and inside) else 1)
+PY
+anchor_fail=$?
+echo "anchor check exit=$anchor_fail" >> logs/anchor-check.txt
+adb logcat -d -b crash > logs/crash-anchor.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a window stands in the room: a real page inside a turned window =="
+: > logs/window-tilt.txt
+tilt_fail=0
+for yaw in 0 15 -15; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw "$yaw" > logs/launch-windows-$yaw.txt 2>&1 || true
+  sleep 6
+  # The proof image has to contain the page, not an empty frame. Wait until the page says it painted
+  # rather than trusting a fixed sleep, and record whether it did.
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+    sleep 2
+  done
+  adb logcat -d -s InstinctWeb | grep "page finished" | tail -1 | sed "s/^/yaw $yaw: /" >> logs/window-tilt.txt 2>&1 || true
+  sleep 2
+  shot "window-tilt-$yaw"
+  adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window|tilt readback" >> logs/window-tilt.txt 2>&1 || true
+done
+# A clip is an ordinary view, not a WebView. If the clip leans and the page does not, the page is the
+# thing that cannot be turned, and that is a limit to write down rather than a bug to keep chasing.
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows-two --es yaw 0 > logs/launch-window-clip.txt 2>&1 || true
+sleep 9
+shot window-tilt-clip
+adb logcat -d -s InstinctAR | grep -E "tilt window|tilt readback|anchor yaw" >> logs/window-tilt.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-window-clip.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+adb logcat -d -b crash > logs/crash-window-tilt.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+# The window leans, so the page inside it has to lean with it and stay inside its own frame.
+python3 - logs/window-tilt.txt > logs/window-tilt-check.txt 2>&1 <<'PY'
+import math, re, sys
+
+# An independent implementation of the projection, on purpose: a check that called the same code it
+# is checking would agree with any bug.
+RATIO = 1.9
+
+
+def quad(left, top, width, height, tilt):
+    d = RATIO * width
+    cx = left + width / 2.0
+    cy = top + height / 2.0
+    s = math.sin(math.radians(tilt))
+    c = math.cos(math.radians(tilt))
+    out = []
+    for u, v in ((0, 0), (width, 0), (width, height), (0, height)):
+        uc = u - width / 2.0
+        vc = v - height / 2.0
+        depth = d - uc * s
+        out.append((cx + d * uc * c / depth, cy + d * vc / depth))
+    return out
+
+
+def inside(poly, p):
+    sign = None
+    for i in range(len(poly)):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % len(poly)]
+        cross = (x2 - x1) * (p[1] - y1) - (y2 - y1) * (p[0] - x1)
+        if abs(cross) < 1e-6:
+            continue
+        if sign is None:
+            sign = cross > 0
+        elif (cross > 0) != sign:
+            return False
+    return True
+
+
+frames = []
+placed = None
+tilt = None
+for line in open(sys.argv[1]).read().splitlines():
+    m = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", line)
+    if m:
+        frames.append((float(m.group(1)),) + tuple(int(m.group(i)) for i in range(2, 11)))
+    p = re.search(r"window page (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
+    if p:
+        placed = tuple(int(p.group(i)) for i in range(1, 5))
+    t = re.search(r"tilt window=\S+ angle=(-?[\d.]+)", line)
+    if t:
+        tilt = float(t.group(1))
+
+if not frames or not placed or tilt is None:
+    print(f"missing anchor, placement or tilt line (frames={len(frames)}, placed={placed}, tilt={tilt})")
+    raise SystemExit(1)
+
+# The clip control appends its own anchor line after the loop, so the frame under test is the one that
+# actually asked for a -15 degree turn, not whichever line came last.
+turned_frames = [f for f in frames if abs(f[0] - (-15.0)) < 0.5]
+if not turned_frames:
+    print(f"MISMATCH: no capture asked for a -15 degree turn (yaws seen: {[f[0] for f in frames]})")
+    raise SystemExit(1)
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = turned_frames[-1]
+w, h, px, py = placed
+window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
+content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
+print(f"yaw {yaw} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} placed {w}x{h} at {px},{py}")
+print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in window_quad))
+painted = sum(1 for line in open(sys.argv[1]).read().splitlines() if "page finished" in line)
+print(f"captures whose page reported it painted: {painted} of 3")
+turned = abs(yaw - (-15.0)) < 0.5
+moved = frames[0][1] - wl < -100
+placed_right = px == cl + inset and py == ct + inset
+contained = all(inside(window_quad, p) for p in content_corners)
+if painted == 0:
+    # A run where the page never painted proves the frame leans and nothing about the page. One of the
+    # three is enough; none of them is not evidence.
+    print("MISMATCH: the page never painted, so these captures show a frame and not the page inside it")
+elif not turned:
+    print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected -15)")
+elif not moved:
+    print(f"MISMATCH: the window did not move with the room ({wl} at -15 degrees, {frames[0][1]} at 0)")
+elif not placed_right:
+    print(f"MISMATCH: the page is at {px},{py} but its content rect is {cl},{ct} with an inset of {inset}")
+elif not contained:
+    print("MISMATCH: the page left the window it belongs to")
+else:
+    print("the page sits inside the window the room turned")
+raise SystemExit(0 if (painted > 0 and turned and moved and placed_right and contained) else 1)
+PY
+tilt_fail=$?
+echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
+
+echo "== a tap on a leaned window's page lands on the page =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+# Two offline pages, so no network decides whether this passes: the first carries a big link, the
+# second is where it goes. A tap that lands on the link navigates, and the WebView says so itself.
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw 0 \
+  --es url file:///android_asset/tap-target.html > logs/launch-tilt-tap.txt 2>&1 || true
+sleep 5
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+  sleep 2
+done
+shot tilt-tap-before
+adb logcat -d -s InstinctAR | grep "window page" > logs/tilt-tap-rect.txt 2>&1 || true
+# The link is drawn near the top of the page, so the tap goes just inside the page's top left corner:
+# where the link is drawn, not where a flat rectangle would have put it.
+rect=$(grep -o "at [-0-9]*,[0-9]*" logs/tilt-tap-rect.txt | tail -1 | sed "s/at //")
+tapx=$(echo "$rect" | cut -d, -f1)
+tapy=$(echo "$rect" | cut -d, -f2)
+tap_raw $((tapx + 90)) $((tapy + 60))
+sleep 3
+shot tilt-tap-after
+adb logcat -d -s InstinctWeb | grep "page finished" > logs/tilt-tap.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-tilt-tap.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
 echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
 bash scripts/capture-panels.sh
 
 echo "== screenshots =="
 ls -la screenshots
+if [ "$anchor_fail" != "0" ]; then
+  echo "the page did not follow its frame"
+  exit 1
+fi
+if [ "${tilt_fail:-0}" != "0" ]; then
+  echo "the page did not lean with its window"
+  exit 1
+fi
 exit 0

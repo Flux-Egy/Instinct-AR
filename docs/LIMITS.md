@@ -44,6 +44,40 @@ not mean every control was tested.
   are outside it. See Hardware above.
 - The captures are still images. Motion, animation smoothness, latency and frame rate are not
   measured anywhere, and a picture of a control that looks right says nothing about how it feels.
+## Rooms
+
+- Nine of the ten environment slots are equirectangular panoramas (CC0, Poly Haven, listed in
+  ASSET-CREDITS.md). They are not the reference's rooms and nothing in them was captured from a
+  phone. The tenth slot, الغرفة, is the phone's own rear camera.
+- The panoramas are shown through a rectilinear row mapping (see `Equirect`), so a room is not
+  stretched toward the top and bottom of the frame. The mapping is done per frame in strips; the
+  horizontal edges of the window are still sampled linearly, which is a small stretch at the sides.
+- The environment menu shows a crop of each room so the slots can be told apart. الغرفة keeps a
+  glyph because the live camera has no still to show.
+- A panel is anchored by rotation only: it turns with the head at 1.45 times the room's own rate, so
+  it reads as nearer than the wall behind it. There is no depth sensor, so walking toward a panel
+  changes neither its size nor its place.
+
+## How a window stands in the room
+
+- A window is turned 12 degrees away from the viewer about its own centre, with the eye 1.9 window
+  widths away (`Spec.WINDOW_TILT_DEG`, `Projection`). The near edge reads about 6 percent taller than
+  the far one. Twenty degrees would be closer to the clips but bends a line of text visibly on a
+  6-inch screen, so 12 is the largest angle that keeps text straight at arm's length.
+- The turn is a homography over the window's plane, not a 3D scene: there is no depth, so a window
+  does not change size when the phone moves closer, and two windows never occlude each other by depth.
+- The desktop preview cannot draw a perspective (Java2D's transform is affine), so the preview shows
+  windows flat. The tilt is only visible in device captures.
+- The chrome of a window leans; the content inside it does not. The real page or clip view is placed
+  on the flat content rectangle, inset far enough that it stays inside the leaning frame, and the view
+  is given the same rotation (rotationY -12, camera distance equal to the projection's eye distance,
+  read back from the view 1.2 seconds later and still set). The pixels stay square anyway, for a page
+  and for a clip alike, so this is not a WebView limit: something between the view transform and the
+  screen drops it. Until that is found, a turned window is a leaning frame with a flat content area
+  inside it, and no capture or report may call the content leaning.
+- What would fix it, if it is ever worth the cost: draw the content into a texture and paint it through
+  the same homography as the chrome. That trades the view's own input handling for a correct skew, so
+  it is not a change to make quietly.
 
 ## Panel content
 

@@ -67,6 +67,12 @@ data class Window(
     val contentUrl: String? = null,
     /** Set when the window belongs to a package on the device, so its real icon can be drawn. */
     val packageName: String? = null,
+    /**
+     * How far this window is turned away from the viewer, in degrees. Zero draws it flat, which is what
+     * a test or a capture that wants no perspective asks for; the app sets [Spec.WINDOW_TILT_DEG] on
+     * every window it opens.
+     */
+    val tiltDeg: Float = 0f,
     /** Top slot: a per-window strip such as a browser's tab titles. Empty means no strip. */
     val tabs: List<String> = emptyList(),
     val selectedTab: Int = 0,

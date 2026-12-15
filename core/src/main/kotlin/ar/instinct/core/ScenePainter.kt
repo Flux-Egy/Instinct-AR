@@ -15,6 +15,16 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     companion object {
         /** Horizontal field of view of the environment window, matching the reference scenes. */
         const val ENV_FOV_DEG = 70f
+
+        /**
+         * How much nearer a floating panel is than the wall behind it. A panel that holds its place in
+         * the room turns faster across the frame than the room does, which is what makes it read as a
+         * surface standing in the room instead of a picture pasted on the screen.
+         */
+        const val PANEL_DEPTH_RATIO = 1.45f
+
+        /** Screen pixels a panel moves per degree of head turn: the room's own rate times its depth. */
+        fun panelPixelsPerDegree(): Float = Spec.REF_W / ENV_FOV_DEG * PANEL_DEPTH_RATIO
     }
 
     fun paint(c: Canvas2D, scene: Scene, viewW: Float, viewH: Float) {
@@ -444,6 +454,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
             c.text(option.label, cx, cy + r + 14f, Spec.ENV_LABEL, Palette.GLYPH, TextAlign.CENTER)
         }
     }
+
 
     // ---------------------------------------------------------------- helpers
 

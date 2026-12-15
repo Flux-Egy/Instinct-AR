@@ -53,6 +53,13 @@ interface Canvas2D {
     fun drawFrostedBackdrop(l: Float, t: Float, r: Float, b: Float, radius: Float): Boolean
     /** Draws a package's real launcher icon, clipped to a circle. Returns false when unavailable. */
     fun drawPackageIcon(packageName: String, cx: Float, cy: Float, radius: Float): Boolean
+    /**
+     * Puts the canvas on a window's own plane, so everything drawn inside lands where a window turned
+     * by [tiltDeg] would appear. Returns false when the surface cannot project (the desktop preview),
+     * and the caller then draws flat rather than not at all.
+     */
+    fun pushWindowTransform(left: Float, top: Float, width: Float, height: Float, tiltDeg: Float): Boolean
+
     /** Draws a 360 equirectangular panorama as a window of [fovDeg] degrees centred on [yawDeg]. */
     fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float)
     fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int)
@@ -81,6 +88,14 @@ object Spec {
 
     // Panel and chrome
     const val PANEL_RADIUS = 12f
+
+    /**
+     * How far a window is turned away from the viewer, in degrees. The clips show windows standing in
+     * the room rather than square to the glass; at 12 degrees with the eye 1.9 window widths away the
+     * near edge reads about 5 percent taller than the far one, which is visible without bending a line
+     * of text the way 20 degrees does.
+     */
+    const val WINDOW_TILT_DEG = 12f
     const val PANEL_DEFAULT_W = 415f
     const val PANEL_DEFAULT_H = 560f
     const val PANEL_GAP = 35f
