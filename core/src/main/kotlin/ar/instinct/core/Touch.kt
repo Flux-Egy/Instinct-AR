@@ -503,6 +503,12 @@ object Touch {
                         tab.frame, slot, PRIORITY_CONTROL
                     )
                 }
+                WindowStrips.newTabFrame(window, slot)?.let { plus ->
+                    add(
+                        "window:${window.id}:tab:${WindowStrips.NEW_TAB_INDEX}", TouchTarget.Kind.WINDOW_TAB,
+                        plus, slot, PRIORITY_CONTROL
+                    )
+                }
                 WindowStrips.tabCloseFrame(window, slot)?.let { cross ->
                     add(
                         "window:${window.id}:tabclose", TouchTarget.Kind.WINDOW_TAB_CLOSE,

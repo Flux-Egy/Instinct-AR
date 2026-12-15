@@ -380,6 +380,10 @@ class OverlayView(context: Context) : View(context) {
     private var downX = 0f
     private var downY = 0f
 
+    /** Where the finger left the glass, so a target that needs a position (a track) can read it. */
+    private var upX = 0f
+    private var upY = 0f
+
     /** The control under the finger right now, lit up so a tap is acknowledged before it lands. */
     private var pressed: TouchTarget? = null
 
@@ -429,6 +433,8 @@ class OverlayView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                upX = x
+                upY = y
                 val target = pressed
                 if (drag != Drag.NONE) {
                     val wasWindow = drag == Drag.WINDOW
@@ -525,6 +531,38 @@ class OverlayView(context: Context) : View(context) {
                 val window = windowFor(target) ?: return false
                 Log.i(tag, "window close ${window.id}")
                 onWindowClose?.invoke(window)
+                return true
+            }
+            TouchTarget.Kind.WINDOW_TAB -> {
+                val window = windowFor(target) ?: return false
+                val index = Touch.tabIndexOf(target.id) ?: return false
+                raiseWindow(window)
+                Log.i(tag, "window tab $index on ${window.id}")
+                onWindowTab?.invoke(window, index)
+                return true
+            }
+            TouchTarget.Kind.WINDOW_TAB_CLOSE -> {
+                val window = windowFor(target) ?: return false
+                Log.i(tag, "window tab close ${window.selectedTab} on ${window.id}")
+                onWindowTabClose?.invoke(window, window.selectedTab)
+                return true
+            }
+            TouchTarget.Kind.WINDOW_CONTROL -> {
+                val window = windowFor(target) ?: return false
+                val icon = Touch.pillIconOf(target.id) ?: return false
+                Log.i(tag, "window control $icon on ${window.id}")
+                onWindowAction?.invoke(window, icon)
+                return true
+            }
+            TouchTarget.Kind.WINDOW_TRACK -> {
+                // The track asks where along it the finger landed, so the point is projected back into
+                // the window's own space first: a turned window's track is not a rectangle on the glass.
+                val window = windowFor(target) ?: return false
+                val bar = drawnScene.chrome.bottomSlotRect(window) ?: return false
+                val point = target.space?.toWindow(upX, upY) ?: floatArrayOf(upX, upY)
+                val fraction = WindowStrips.hitTrack(window, bar, point[0], point[1]) ?: return false
+                Log.i(tag, "window track $fraction on ${window.id}")
+                onWindowTrack?.invoke(window, fraction)
                 return true
             }
             TouchTarget.Kind.WINDOW_DRAG, TouchTarget.Kind.WINDOW_BODY, TouchTarget.Kind.WINDOW_CONTENT -> {

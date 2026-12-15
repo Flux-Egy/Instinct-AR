@@ -16,6 +16,19 @@ shot() { adb exec-out screencap -p > "screenshots/$1.png" || true; }
 logs() { adb logcat -d -s InstinctAR InstinctTouch > "logs/$1.txt" 2>&1 || true; }
 stop() { adb shell am force-stop ar.instinct.ar; }
 
+# A tap whose coordinates were not read is a tap that silently does nothing, and a screenshot of an
+# unchanged scene then reads as a pass. The first attempt at the strip step did exactly that: the sed
+# that pulled the tab out of the log held raw control bytes instead of backreferences, so every tap
+# below was issued with no numbers at all and the step still finished green. Coordinates are checked
+# here, and a missing pair fails the step.
+tapxy() {
+  case "${1:-}" in
+    [0-9]*,[0-9]*) ;;
+    *) echo "no tap coordinates were read from the log (got '${1:-}')" >&2; exit 1 ;;
+  esac
+  adb shell input tap "${1%,*}" "${1#*,}" || true
+}
+
 # Window geometry, as MainActivity opens it (measured shapes: wide 500 x 285, phone 290 x 500):
 #   browser  500 x 285 at (288, 600)  -> frame x  38..538, y 457..742
 #   clip     296 x 232 at (150, 200)  -> frame x   2..298, y  84..316
@@ -102,28 +115,36 @@ launch windows-light
 shot strip-before
 logs strip-before
 strip=$(grep -o "strip win-browser tabs .*" logs/strip-before.txt | tail -1)
-tab2=$(echo "$strip" | sed -E 's/.*[ ]1:([0-9]+),([0-9]+).*/,/')
-plus=$(echo "$strip" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+tab2=$(echo "$strip" | sed -E 's/.*[ ]1:([0-9]+),([0-9]+).*/\1,\2/')
+plus=$(echo "$strip" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/\1,\2/')
 echo "strip before: $strip" > logs/strip-coords.txt
 echo "tab2=$tab2 plus=$plus" >> logs/strip-coords.txt
-adb shell input tap ${tab2%,*} ${tab2#*,} || true
+tapxy "$tab2"
 sleep 5
 shot strip-second-tab
 logs strip-second-tab
+# The tap has to show up as the action it means, not just as a different picture: the second tab is
+# index 1, and the dispatch line is what proves the finger landed on it.
+grep -q "window tab 1 on win-browser" logs/strip-second-tab.txt || {
+  echo "the second tab did not answer: no tab dispatch in logs/strip-second-tab.txt" >&2; exit 1; }
 strip2=$(grep -o "strip win-browser tabs .*" logs/strip-second-tab.txt | tail -1)
-plus2=$(echo "$strip2" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+plus2=$(echo "$strip2" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/\1,\2/')
 echo "strip after the second tab: $strip2" >> logs/strip-coords.txt
-adb shell input tap ${plus2%,*} ${plus2#*,} || true
+tapxy "$plus2"
 sleep 4
 shot strip-new-tab
 logs strip-new-tab
+grep -q "window tab -1 on win-browser" logs/strip-new-tab.txt || {
+  echo "the new-tab control did not answer: no dispatch in logs/strip-new-tab.txt" >&2; exit 1; }
 strip3=$(grep -o "strip win-browser tabs .*" logs/strip-new-tab.txt | tail -1)
-cross3=$(echo "$strip3" | sed -E 's/.*cross ([0-9]+),([0-9]+).*/,/')
+cross3=$(echo "$strip3" | sed -E 's/.*cross ([0-9]+),([0-9]+).*/\1,\2/')
 echo "strip after the plus: $strip3" >> logs/strip-coords.txt
-adb shell input tap ${cross3%,*} ${cross3#*,} || true
+tapxy "$cross3"
 sleep 3
 shot strip-tab-closed
 logs strip-tab-closed
+grep -q "window tab close .* on win-browser" logs/strip-tab-closed.txt || {
+  echo "the tab cross did not answer: no close dispatch in logs/strip-tab-closed.txt" >&2; exit 1; }
 echo "strip after the close: $(grep -o 'strip win-browser tabs .*' logs/strip-tab-closed.txt | tail -1)" >> logs/strip-coords.txt
 adb logcat -d -b crash > logs/crash-strips.txt 2>&1 || true
 stop
@@ -137,13 +158,17 @@ play=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+2)}')
 mute=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+4)}')
 echo "control bar: $ctl" > logs/controlbar-coords.txt
 echo "play=$play mute=$mute" >> logs/controlbar-coords.txt
-adb shell input tap ${play%,*} ${play#*,} || true
+tapxy "$play"
 sleep 3
 shot controlbar-paused
 adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-paused.txt 2>&1 || true
-adb shell input tap ${mute%,*} ${mute#*,} || true
+grep -q "window control PAUSE on win-clip" logs/controlbar-paused.txt || {
+  echo "the pause control did not answer: no control dispatch in logs/controlbar-paused.txt" >&2; exit 1; }
+tapxy "$mute"
 sleep 2
 shot controlbar-muted
 adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-muted.txt 2>&1 || true
+grep -q "window control VOLUME on win-clip" logs/controlbar-muted.txt || {
+  echo "the mute control did not answer: no control dispatch in logs/controlbar-muted.txt" >&2; exit 1; }
 adb logcat -d -b crash > logs/crash-controlbar.txt 2>&1 || true
 stop
