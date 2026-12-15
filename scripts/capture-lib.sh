@@ -48,26 +48,14 @@ swipe_free() {
 tap_raw() {
   case "${1:-}" in '' | *[!0-9]*) echo "tap_raw needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
   case "${2:-}" in '' | *[!0-9]*) echo "tap_raw needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
-  # No target check here on purpose: a press meant for a real view may be logged by that view rather
-  # than by the overlay. It still gets one recorded re-issue when the press leaves no trace at all,
-  # because a lost synthetic press looks exactly like a press nothing wanted.
-  local before after
-  before=$(adb logcat -d -s InstinctTouch 2>/dev/null | grep -c "DOWN ${1},${2} " || true)
+  # A raw press is meant for a real view, and a real view does not write to the overlay's touch log, so
+  # the absence of a touch line says nothing about whether it landed: counting that as a lost press
+  # reported six false misses in the run that added it. What a raw press can still hit is a process
+  # that is not running, so that is what is checked before it is sent, and the step's own app line
+  # remains the proof that it landed.
+  relaunch_if_dead || true
   inject_gap
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
-  sleep 1
-  after=$(adb logcat -d -s InstinctTouch 2>/dev/null | grep -c "DOWN ${1},${2} " || true)
-  if [ "${after:-0}" -le "${before:-0}" ]; then
-    relaunch_if_dead || true
-    {
-      echo "== a raw tap at $1,$2 left no touch line; re-issuing it once"
-      adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus" | head -1 || true
-      echo "pid: $(adb shell pidof ar.instinct.ar 2>/dev/null || echo none)"
-    } >> logs/touch-misses.txt 2>&1 || true
-    echo "re-issuing the raw tap at $1,$2 once: the first press left no touch line" >&2
-    adb shell input tap "$1" "$2" || { echo "adb refused the second tap at $1,$2" >&2; exit 1; }
-    sleep 1
-  fi
 }
 
 # swipe_raw <x1> <y1> <x2> <y2> [duration ms] -- a gesture a content view owns, not the overlay.
