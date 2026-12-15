@@ -1,6 +1,7 @@
 package ar.instinct.core
 
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * A window's flat rectangle and how far it is turned towards the viewer.
@@ -54,7 +55,13 @@ data class TouchTarget(
      * Set on a window target: the hit box is then in window space and the tap is projected back into
      * it first, so a turned window is hit where it is drawn rather than where its flat rectangle was.
      */
-    val space: WindowSpace? = null
+    val space: WindowSpace? = null,
+    /**
+     * The chrome band a window target may claim, in window space. A target's box is grown to the
+     * minimum touch size and then clamped to this band, so a fingertip-sized box never reaches
+     * outside the window it belongs to and never steals a tap from the window's own content.
+     */
+    val band: Frame2? = null
 ) {
     enum class Kind {
         TILE,
@@ -107,6 +114,10 @@ data class TouchTarget(
         return dx * dx + dy * dy
     }
 }
+
+/** The same rectangle moved by a delta, used to take a chrome band into window space. */
+private fun Frame2.offsetBy(dx: Float, dy: Float): Frame2 =
+    Frame2(left + dx, top + dy, right + dx, bottom + dy)
 
 object Touch {
 
@@ -383,6 +394,7 @@ object Touch {
                 id: String,
                 kind: TouchTarget.Kind,
                 rect: Frame2,
+                band: Frame2,
                 priority: Int,
                 segment: Boolean = false
             ) {
@@ -405,28 +417,70 @@ object Touch {
                         paintBottom = centre[1] + rect.height / 2f,
                         priority = priority,
                         layer = layer,
-                        space = space
-                    ).paddedTo(minRef, segment)
+                        space = space,
+                        band = band.offsetBy(-window.left, -window.top)
+                    ).paddedTo(minRef, segment).fitInside(band.offsetBy(-window.left, -window.top), minRef, segment)
                 )
             }
+            // A band is the room a control legitimately owns: its painted rect, grown to a fingertip's
+            // height on the side away from the window's content and never into the content itself. It
+            // always contains the painted rect, and it stops at [limit], the window edge it must not
+            // cross, so a fingertip box can never reach over the page the window hosts.
+            fun band(rect: Frame2, up: Boolean, limit: Float): Frame2 {
+                val deficit = max(0f, minRef - rect.height)
+                return if (up) {
+                    Frame2(
+                        rect.left,
+                        rect.top - deficit,
+                        rect.right,
+                        max(rect.bottom, min(rect.bottom + deficit, limit))
+                    )
+                } else {
+                    Frame2(
+                        rect.left,
+                        min(rect.top, max(rect.top - deficit, limit)),
+                        rect.right,
+                        rect.bottom + deficit
+                    )
+                }
+            }
+            val pill = chrome.pillRect(window)
+            val pillAbove = pill.centerY < window.centerY
+            val pillBand = band(pill, up = pillAbove, limit = if (pillAbove) window.top else window.bottom)
             chrome.pillGlyphs(window).forEachIndexed { index, icon ->
                 val (gx, gy) = chrome.pillGlyphCenter(window, index)
                 val halfW = ChromeTokens.PILL_PITCH / 2f
                 add(
                     "window:${window.id}:glyph:${icon.name}", TouchTarget.Kind.WINDOW_GLYPH,
                     Frame2(gx - halfW, gy - ChromeTokens.PILL_H / 2f, gx + halfW, gy + ChromeTokens.PILL_H / 2f),
-                    PRIORITY_SEGMENT, segment = true
+                    pillBand, PRIORITY_SEGMENT, segment = true
                 )
             }
-            // The light chrome draws its close button 24 units across, under the floor: the box grows
-            // around it and the drawing stays the size the reference shows.
-            add("window:${window.id}:close", TouchTarget.Kind.WINDOW_CLOSE, chrome.closeRect(window), PRIORITY_CLOSE)
-            add("window:${window.id}:drag", TouchTarget.Kind.WINDOW_DRAG, chrome.dragRect(window), PRIORITY_HANDLE)
-            add("window:${window.id}:content", TouchTarget.Kind.WINDOW_CONTENT, chrome.contentRect(window), PRIORITY_CONTENT)
-            add("window:${window.id}:body", TouchTarget.Kind.WINDOW_BODY, window.frame, PRIORITY_BODY)
+            // The close button is drawn 24 units across, under the floor: the box grows around it, the
+            // drawing stays the size the reference shows, and the box stays inside the band it sits in,
+            // so it can never reach outside the window or over the page under it.
+            val drag = chrome.dragRect(window)
+            val titleBar = chrome.titleBarHeight > 0f
+            // A title bar grows upward, out of the top of the window; a handle band inside the bottom
+            // edge grows downward, into the empty strip under it.
+            val dragBand = if (titleBar) {
+                band(drag, up = true, limit = Float.NEGATIVE_INFINITY)
+            } else {
+                band(drag, up = false, limit = window.bottom)
+            }
+            add(
+                "window:${window.id}:close", TouchTarget.Kind.WINDOW_CLOSE, chrome.closeRect(window),
+                if (titleBar) dragBand else pillBand, PRIORITY_CLOSE
+            )
+            add("window:${window.id}:drag", TouchTarget.Kind.WINDOW_DRAG, drag, dragBand, PRIORITY_HANDLE)
+            add("window:${window.id}:content", TouchTarget.Kind.WINDOW_CONTENT, chrome.contentRect(window), chrome.contentRect(window), PRIORITY_CONTENT)
+            add("window:${window.id}:body", TouchTarget.Kind.WINDOW_BODY, window.frame, window.frame, PRIORITY_BODY)
         }
         val minimised = desktop.minimized()
         if (taskbar != null && minimised.isNotEmpty()) {
+            // The taskbar is drawn over the desktop, so its slots sit above every window rather than
+            // on the first window's layer, where a window would swallow their taps.
+            val topLayer = (desktop.windows.maxOfOrNull { it.z } ?: 0) + 1
             // One slot per minimised window, tiled from the leading edge of the strip. A taskbar is the
             // one thing the theme does not describe yet, so the strip is an argument, not a number
             // invented here.
@@ -437,11 +491,38 @@ object Touch {
                     box(
                         "taskbar:${window.id}", TouchTarget.Kind.TASKBAR_SLOT,
                         left + slotW / 2f, taskbar.centerY, slotW / 2f, taskbar.height / 2f,
-                        minRef, PRIORITY_CONTROL, segment = true, layer = 1
+                        minRef, PRIORITY_CONTROL, segment = true, layer = topLayer
                     )
                 )
             }
         }
+    }
+
+    /**
+     * Fits a window target's box inside the band it belongs to.
+     *
+     * Growing a box to a fingertip's size must never push it outside the window, and never over the
+     * content the window hosts. So the box is first stopped at its band, and where that stop shrank it
+     * below the minimum size the box slides back inside the band instead of shrinking: an
+     * edge-anchored control keeps a fingertip-sized box, anchored inside the window, rather than a box
+     * that leaks out of it.
+     */
+    private fun TouchTarget.fitInside(band: Frame2, minRef: Float, segment: Boolean): TouchTarget {
+        var left = max(hitLeft, band.left)
+        var right = min(hitRight, band.right)
+        var top = max(hitTop, band.top)
+        var bottom = min(hitBottom, band.bottom)
+        val wantedWidth = min(if (segment) hitRight - hitLeft else minRef, band.width)
+        val wantedHeight = min(minRef, band.height)
+        if (right - left < wantedWidth) {
+            left = left.coerceIn(band.left, band.right - wantedWidth)
+            right = left + wantedWidth
+        }
+        if (bottom - top < wantedHeight) {
+            top = top.coerceIn(band.top, band.bottom - wantedHeight)
+            bottom = top + wantedHeight
+        }
+        return copy(hitLeft = left, hitTop = top, hitRight = right, hitBottom = bottom)
     }
 
     /**

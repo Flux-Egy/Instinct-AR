@@ -1,6 +1,7 @@
 package ar.instinct.core
 
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -219,22 +220,31 @@ class TouchTargetTest {
     private val windowScenes = listOf(Fixtures.desktop, Fixtures.desktopTwo, Fixtures.desktopLight)
 
     @Test
-    fun everyWindowControlIsAtLeast48DpTallAndWide() {
+    fun everyWindowControlIsAsLargeAsItsBandAllowsAndNeverBiggerThanIt() {
         for (widthDp in listOf(ciWidthDp, phoneWidthDp)) {
             val minRef = Touch.minTargetRef(widthDp)
             for (scene in windowScenes) {
                 for (target in Touch.targets(scene, minRef)) {
                     if (!target.isWindow) continue
+                    val band = assertNotNull(target.band, "${target.id} has no band")
                     assertTrue(
-                        target.hitHeight >= minRef - 0.01f,
-                        "${target.id} is ${target.hitHeight} tall on a ${widthDp}dp frame"
+                        target.hitLeft >= band.left - 0.01f && target.hitRight <= band.right + 0.01f,
+                        "${target.id} reaches outside its band horizontally"
+                    )
+                    assertTrue(
+                        target.hitTop >= band.top - 0.01f && target.hitBottom <= band.bottom + 0.01f,
+                        "${target.id} reaches outside its band vertically"
                     )
                     if (!target.isSegment) {
                         assertTrue(
-                            target.hitWidth >= minRef - 0.01f,
+                            target.hitWidth >= min(minRef, band.width) - 0.01f,
                             "${target.id} is ${target.hitWidth} wide on a ${widthDp}dp frame"
                         )
                     }
+                    assertTrue(
+                        target.hitHeight >= min(minRef, band.height) - 0.01f,
+                        "${target.id} is ${target.hitHeight} tall on a ${widthDp}dp frame"
+                    )
                 }
             }
         }
@@ -246,16 +256,38 @@ class TouchTargetTest {
         val window = assertNotNull(scene.desktop?.focused())
         val close = scene.chrome.closeRect(window)
         val minRef = Touch.minTargetRef(ciWidthDp)
-        // The light chrome draws a 24 unit button; the box around it is 48 dp, so a finger 20 px off
-        // the painted circle still closes the window.
+        // The light chrome draws a 24 unit button; the box around it is a fingertip, so a finger just
+        // off the painted circle still closes the window.
         assertEquals(
             "window:${window.id}:close",
-            assertNotNull(Touch.hit(scene, close.centerX + 20f, close.centerY, minRef)).id
+            assertNotNull(Touch.hit(scene, close.centerX - 24f, close.centerY, minRef)).id
         )
         assertEquals(
             "window:${window.id}:close",
-            assertNotNull(Touch.hit(scene, close.centerX, close.centerY + 20f, minRef)).id
+            assertNotNull(Touch.hit(scene, close.centerX, close.centerY - 20f, minRef)).id
         )
+    }
+
+    @Test
+    fun aTapOutsideTheWindowNeverClosesIt() {
+        // The box grew for a fingertip, but it may not grow out of the window: 15 px past the right
+        // edge at title-bar height is a tap on nothing, not a tap that closes the window.
+        val scene = Fixtures.desktopLight
+        val window = assertNotNull(scene.desktop?.focused())
+        val minRef = Touch.minTargetRef(phoneWidthDp)
+        assertNull(Touch.hit(scene, window.right + 15f, window.top + ChromeTokens.TITLE_H / 2f, minRef))
+    }
+
+    @Test
+    fun thePillBandNeverReachesIntoTheWindowContent() {
+        // The light chrome's pill hangs below the window, and its band stops at the bottom edge, so a
+        // tap just inside the window on the page is the page's rather than a glyph's. Inert while a
+        // real view hosts the page; live the moment the window paints its own content.
+        val scene = Fixtures.desktopLight
+        val window = assertNotNull(scene.desktop?.focused())
+        val minRef = Touch.minTargetRef(phoneWidthDp)
+        val inside = assertNotNull(Touch.hit(scene, window.centerX, window.bottom - 4f, minRef))
+        assertEquals("window:${window.id}:content", inside.id)
     }
 
     @Test

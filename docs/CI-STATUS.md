@@ -115,10 +115,19 @@ it is drawn on until it is at least 48 dp across
   fires a button.
 - Chrome that a content view would swallow is routed to the overlay first, so a panel drags from its
   whole grip strip instead of the few pixels the page did not cover.
+- A window control's box grows to a fingertip but never leaves the room it owns. Each window target
+  has a band: its painted rect grown on the side away from the window's content and stopped at the
+  window edge it must not cross. The box is fitted inside that band, and where the band stopped it
+  short the box slides back inside the band instead of shrinking, so an edge-anchored control keeps a
+  fingertip-sized box anchored inside the window. Two tests hold the two ways this went wrong before
+  the review: a tap 15 px past the right edge at title-bar height hits nothing rather than closing
+  the window, and a tap just inside the window on the page hits the content slot rather than a glyph
+  whose band had grown into it.
 - `TouchTargetTest` holds the floor: every control is 48 dp tall and wide (segments of a pill keep
   their own cell but get the full band), no two controls of equal rank overlap, the nearest glyph wins
-  inside a pill, the drawn-only top-pill glyph has no invisible box, a taskbar slot exists for each
-  minimised window when a taskbar strip is supplied, and the exact points this script taps are held
+  inside a pill, the drawn-only top-pill glyph has no invisible box, every window box stays inside its
+  band, a taskbar slot exists for each minimised window when a taskbar strip is supplied (and sits
+  above every window, so a window cannot swallow it), and the exact points this script taps are held
   in a test so a failed step is about the device rather than about stale coordinates.
 - A drag moves the window or panel it started on, not whichever one happened to be focused, and it
   starts from the scene rather than the drawn scene so a head turn cannot be mistaken for a drag.

@@ -60,6 +60,10 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   are 21 dp tall on a 411 dp phone, a window's close button is 24 units across and a panel's control
   pill is 26 dp. The extra room is invisible margin around the control, so the interface can be hit
   without looking exactly at it. What is painted is still the reference's size.
+- A window control's fingertip box stops at the edge of the room it owns. Where the painted control
+  sits too close to a window edge to give 48 dp without leaking out of the window, the box is a
+  fingertip inside the window rather than a bigger box outside it, so the close button answers a
+  little further in than it is drawn and never from outside the window.
 - A segmented pill (the launcher's top pill, a panel's control pill, a window's floating pill) cannot
   give every glyph a 48 dp square: the glyphs are 30 to 59 px apart. The band around the pill is 48 dp
   tall and its width is split between the glyphs, so the nearest glyph to the finger wins and there is
