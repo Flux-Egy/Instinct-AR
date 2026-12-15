@@ -130,6 +130,33 @@ done
 
 echo "== crash buffers =="
 cat logs/crash.txt || true
+echo "== panel geometry survives a restart =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-1.txt 2>&1 || true
+sleep 6
+# Third action pill opens a real page in a panel at the default rectangle, top edge at y 265.
+adb shell input tap 420 570 || true
+sleep 6
+adb exec-out screencap -p > screenshots/persist-before.png || true
+# Drag the panel up by its handle, which sits at (288, 589) on the default rectangle.
+adb shell input swipe 288 589 288 480 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/persist-dragged.png || true
+adb logcat -d -s InstinctTouch > logs/touch-persist-drag.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+sleep 1
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-2.txt 2>&1 || true
+sleep 6
+adb shell input tap 420 570 || true
+sleep 6
+adb exec-out screencap -p > screenshots/persist-restored.png || true
+adb logcat -d -b crash > logs/crash-persist.txt 2>&1 || true
+adb logcat -d > logs/logcat-persist.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== screenshots =="
 ls -la screenshots
 exit 0

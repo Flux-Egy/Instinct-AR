@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private lateinit var apps: AppRepository
     private lateinit var addedApps: AddedApps
+    private lateinit var arrangement: ArrangementStore
     private val backdrop = BackdropBlur()
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -117,6 +118,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         Log.i(TAG, "startup: repositories")
         apps = AppRepository(this)
         addedApps = AddedApps(this)
+        arrangement = ArrangementStore(this)
 
         val root = FrameLayout(this)
         previewView = PreviewView(this).apply {
@@ -137,7 +139,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
-            this.onPanelGeometryChanged = { syncPanelContent() }
+            this.onPanelGeometryChanged = {
+                syncPanelContent()
+                this.scene.panels.firstOrNull { it.contentUrl != null }?.let { arrangement.save(it) }
+            }
             this.onEnvironmentSelected = { id ->
                 // The room slot means the live camera, not a panorama.
                 this.environment = if (id == "room") null else id
@@ -202,13 +207,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /** Opens a real web page inside a floating panel over the room. */
     private fun openWebPanel(url: String) {
+        // A scene capture always starts from the same rectangle so captures stay comparable; the
+        // live app reopens the panel where the user left it.
+        val saved = if (sceneName == null) arrangement.load() else null
         val panel = Panel(
             id = "web",
             kind = PanelKind.WEB,
-            centerX = Spec.REF_W / 2f,
-            centerY = 430f,
-            width = 520f,
-            height = 330f,
+            centerX = saved?.centerX ?: (Spec.REF_W / 2f),
+            centerY = saved?.centerY ?: 430f,
+            width = saved?.width ?: 520f,
+            height = saved?.height ?: 330f,
             focused = true,
             curved = true,
             barActive = true,
