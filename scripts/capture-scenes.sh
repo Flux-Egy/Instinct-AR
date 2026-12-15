@@ -1,27 +1,44 @@
 #!/usr/bin/env bash
-# Runs on the CI emulator: installs the debug APK and captures one screenshot per scene.
-# Kept in a file because the emulator action executes each line of its inline script separately,
-# which breaks multi-line loops.
-set -euo pipefail
+# Runs on the CI emulator: launches the app, records logcat and any crash, then captures one
+# screenshot per scene. Kept in a file because the emulator action executes each line of its inline
+# script in a separate shell, which breaks multi-line loops.
+set -uo pipefail
 
-adb install -r apk/*.apk
-adb shell pm grant ar.instinct.ar android.permission.CAMERA || true
+mkdir -p screenshots logs
+adb install -r apk/*.apk || exit 1
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb shell wm size 576x1024
 adb shell wm density 160
-mkdir -p screenshots
+
+echo "== plain launch, logcat capture =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch.txt 2>&1
+sleep 8
+echo "pid: $(adb shell pidof ar.instinct.ar || echo none)" | tee logs/pid.txt
+adb logcat -d -b crash > logs/crash.txt 2>&1 || true
+adb logcat -d > logs/logcat.txt 2>&1 || true
+adb exec-out screencap -p > screenshots/00-launch.png || true
+adb shell am force-stop ar.instinct.ar
 
 for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud vr; do
-  adb shell am force-stop ar.instinct.ar
-  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$scene" >/dev/null
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$scene" > "logs/launch-$scene.txt" 2>&1 || true
   sleep 3
-  adb exec-out screencap -p > "screenshots/$scene.png"
+  adb exec-out screencap -p > "screenshots/$scene.png" || true
+  adb logcat -d -b crash > "logs/crash-$scene.txt" 2>&1 || true
+  adb shell am force-stop ar.instinct.ar
 done
 
 for envslot in beach night-forest snow desert lounge stars lake dark-room day-forest; do
-  adb shell am force-stop ar.instinct.ar
-  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher --es env "$envslot" >/dev/null
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher --es env "$envslot" > "logs/launch-env-$envslot.txt" 2>&1 || true
   sleep 3
-  adb exec-out screencap -p > "screenshots/env-$envslot.png"
+  adb exec-out screencap -p > "screenshots/env-$envslot.png" || true
+  adb shell am force-stop ar.instinct.ar
 done
 
+echo "== crash buffers =="
+cat logs/crash.txt || true
+echo "== screenshots =="
 ls -la screenshots
+exit 0

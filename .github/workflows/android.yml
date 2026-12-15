@@ -65,4 +65,6 @@ jobs:
         if: always()
         with:
           name: emulator-screenshots
-          path: screenshots/*.png
+          path: |
+            screenshots/*.png
+            logs/*.txt
