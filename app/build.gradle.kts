@@ -15,22 +15,26 @@ android {
         versionName = "0.1.0"
     }
 
-    // A side-load key, kept in the repository on purpose: every later build has to carry the same
-    // signature or the user cannot install an update over the build he already has. It signs
-    // nothing else and is not a Play key. See signing/README.md.
+    // The release key comes from the environment, never from the repository. The workflow writes the
+    // keystore to a temporary path and passes the four values in; a local build without them simply
+    // produces an unsigned release APK. See signing/README.md.
     signingConfigs {
-        create("release") {
-            storeFile = file("../signing/instinct-ar-release.jks")
-            storePassword = "instinct-ar-sideload"
-            keyAlias = "instinct-ar"
-            keyPassword = "instinct-ar-sideload"
+        val storePath = System.getenv("INSTINCT_KEYSTORE_PATH")
+        if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+            create("release") {
+                if (storePath.endsWith(".p12")) storeType = "PKCS12"
+                storeFile = file(storePath)
+                storePassword = System.getenv("INSTINCT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("INSTINCT_KEY_ALIAS")
+                keyPassword = System.getenv("INSTINCT_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
 
