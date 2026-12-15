@@ -26,13 +26,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import ar.instinct.core.Desktop
 import ar.instinct.core.Fixtures
+import ar.instinct.core.Frame2
 import ar.instinct.core.HudState
+import ar.instinct.core.LightBarChrome
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Spec
+import ar.instinct.core.Window
+import ar.instinct.core.WindowKind
 
 /**
  * Single activity. Modes:
@@ -149,6 +154,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
+            this.onWindowAction = { window, icon -> handleWindowAction(window, icon) }
+            this.onWindowClose = { window -> closeWindow(window) }
             this.onExitRequested = { finish() }
             this.onPanelScrub = { _, fraction ->
                 Log.i(TAG, "scrub to ${(fraction * 100).toInt()}%")
@@ -215,6 +222,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = Fixtures.launcher
             overlay.post { showAppPicker() }
         }
+
+        // Capture aid: the window system with real content inside it, in each chrome style.
+        if (sceneName == "windows") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post { openWindow(WindowKind.WEB, url = "https://example.com") }
+        }
+        if (sceneName == "windows-two") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post {
+                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                openWindow(WindowKind.WEB, url = "https://example.com")
+            }
+        }
+        if (sceneName == "windows-light") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher.copy(chrome = LightBarChrome)
+            overlay.post {
+                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                openWindow(WindowKind.WEB, url = "https://example.com")
+            }
+        }
     }
 
     /** Catalogue tiles that open a real page in a panel. */
@@ -257,26 +287,49 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         overlay.post { syncPanelContent() }
     }
 
-    /** Keeps the real content view on top of the panel the painter draws, including the yaw shift. */
+    /**
+     * Keeps the real content views on top of whatever hosts them: the focused window's content area
+     * when a desktop is open, otherwise the panel the painter drew, including the yaw shift.
+     */
     private fun syncPanelContent() {
+        val desktop = overlay.scene.desktop
+        if (desktop != null) {
+            val chrome = overlay.scene.chrome
+            val visible = desktop.visible()
+            val page = desktop.focused()?.takeIf { it.kind == WindowKind.WEB }
+                ?: visible.lastOrNull { it.kind == WindowKind.WEB }
+            val clip = desktop.focused()?.takeIf { it.kind == WindowKind.VIDEO }
+                ?: visible.lastOrNull { it.kind == WindowKind.VIDEO }
+            placeContent(panelContent, page?.let { chrome.contentRect(it) }, "window page", 1f, 1f)
+            placeContent(videoContent, clip?.let { chrome.contentRect(it) }, "window clip", 1f, 1f)
+            return
+        }
         val panels = overlay.scene.panels
-        placeContent(panelContent, panels.firstOrNull { it.contentUrl != null }, "panel content")
-        placeContent(videoContent, panels.firstOrNull { it.kind == PanelKind.VIDEO }, "video content")
+        placeContent(
+            panelContent,
+            panels.firstOrNull { it.contentUrl != null }?.frame,
+            "panel content", 4f, 14f
+        )
+        placeContent(
+            videoContent,
+            panels.firstOrNull { it.kind == PanelKind.VIDEO }?.frame,
+            "video content", 4f, 14f
+        )
     }
 
-    /** Puts a real content view exactly over the panel the painter draws for it. */
-    private fun placeContent(view: View, panel: Panel?, label: String) {
-        if (panel == null || overlay.width == 0) {
+    /** Puts a real content view exactly over the rectangle the painter drew for it. */
+    private fun placeContent(view: View, rect: Frame2?, label: String, sideInsetRef: Float, bottomInsetRef: Float) {
+        if (rect == null || overlay.width == 0) {
             view.visibility = View.GONE
             return
         }
         val scale = overlay.width / Spec.REF_W
-        val sideInset = (4f * scale).toInt()
-        val bottomInset = (14f * scale).toInt()
-        val width = (panel.width * scale).toInt() - sideInset * 2
-        val height = (panel.height * scale).toInt() - sideInset - bottomInset
-        val left = (panel.left * scale).toInt() + sideInset
-        val top = (panel.top * scale).toInt() + sideInset
+        val sideInset = (sideInsetRef * scale).toInt()
+        val bottomInset = (bottomInsetRef * scale).toInt()
+        val width = (rect.width * scale).toInt() - sideInset * 2
+        val height = (rect.height * scale).toInt() - sideInset - bottomInset
+        val left = (rect.left * scale).toInt() + sideInset
+        val top = (rect.top * scale).toInt() + sideInset
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
         val current = view.layoutParams as? FrameLayout.LayoutParams
@@ -455,6 +508,122 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         dialog.show()
     }
 
+    // ---------------------------------------------------------------- windows
+
+    /** Where a window of each kind opens, in reference pixels: centre x, centre y, width, height. */
+    private fun defaultRect(kind: WindowKind): FloatArray = when (kind) {
+        WindowKind.WEB -> floatArrayOf(330f, 580f, 460f, 300f)
+        WindowKind.VIDEO -> floatArrayOf(168f, 230f, 296f, 232f)
+        WindowKind.APP -> floatArrayOf(288f, 420f, 460f, 300f)
+    }
+
+    /**
+     * Opens an app in a window. The window hosts real content (a page, a clip, or the app itself) and
+     * the chrome around it is whatever the scene names, so both readings of the reference run the
+     * same code. Opening an app that already has a window brings that window forward instead.
+     */
+    private fun openWindow(kind: WindowKind, url: String? = null, asset: String? = null) {
+        val rect = defaultRect(kind)
+        val id = when (kind) {
+            WindowKind.WEB -> "browser"
+            WindowKind.VIDEO -> "clip"
+            WindowKind.APP -> "app"
+        }
+        val title = when (kind) {
+            WindowKind.WEB -> "المتصفح"
+            WindowKind.VIDEO -> "فيديو"
+            WindowKind.APP -> "تطبيق"
+        }
+        val window = Window(
+            id = id,
+            kind = kind,
+            title = title,
+            centerX = rect[0],
+            centerY = rect[1],
+            width = rect[2],
+            height = rect[3],
+            appId = id,
+            contentUrl = url,
+            tabs = if (kind == WindowKind.WEB) listOf("جوجل", "الأخبار", "فيديو") else emptyList(),
+            controlBar = kind == WindowKind.VIDEO
+        )
+        val desktop = overlay.scene.desktop ?: Desktop()
+        overlay.scene = overlay.scene.copy(desktop = desktop.open(window), panels = emptyList(), launcher = null)
+        Log.i(TAG, "window open $id ${rect[2].toInt()}x${rect[3].toInt()} at ${rect[0].toInt()},${rect[1].toInt()}")
+        if (url != null) panelContent.show(url)
+        if (asset != null) startClip(asset)
+        overlay.post { syncPanelContent() }
+    }
+
+    /** Plays a clip inside the window that hosts it, and keeps that window's progress current. */
+    private fun startClip(asset: String) {
+        videoContent.onProgress = { position, duration, playing ->
+            val desktop = overlay.scene.desktop
+            val current = desktop?.byId("clip")
+            if (desktop != null && current != null) {
+                val progress = if (duration > 0) position.toFloat() / duration else 0f
+                val next = current.copy(progress = progress, playing = playing, muted = videoContent.isMuted())
+                if (next != current) {
+                    overlay.scene = overlay.scene.copy(desktop = desktop.update("clip") { next })
+                }
+            }
+        }
+        videoContent.show(asset)
+        overlay.removeCallbacks(progressTick)
+        overlay.post(progressTick)
+    }
+
+    /** Takes a window off the desktop. The last one closed hands the frame back to the launcher. */
+    private fun closeWindow(window: Window) {
+        val desktop = overlay.scene.desktop ?: return
+        val next = desktop.close(window.id)
+        Log.i(TAG, "window close ${window.id} left=${next.windows.size}")
+        if (next.isEmpty()) {
+            overlay.removeCallbacks(progressTick)
+            videoContent.release()
+            panelContent.clear()
+            overlay.scene = overlay.scene.copy(desktop = next, launcher = Fixtures.launcher.launcher)
+        } else {
+            overlay.scene = overlay.scene.copy(desktop = next)
+        }
+        syncPanelContent()
+    }
+
+    /** Runs a glyph from a window's floating pill. */
+    private fun handleWindowAction(window: Window, icon: PillIcon) {
+        Log.i(TAG, "window action $icon on ${window.id}")
+        when (icon) {
+            PillIcon.CLOSE -> closeWindow(window)
+            PillIcon.BACK -> if (!panelContent.goBack()) closeWindow(window)
+            PillIcon.RELOAD -> panelContent.reload()
+            PillIcon.PLAY, PillIcon.PAUSE -> videoContent.togglePlay()
+            PillIcon.REWIND -> videoContent.seekBy(-10_000)
+            PillIcon.FORWARD -> videoContent.seekBy(10_000)
+            PillIcon.MUTE, PillIcon.VOLUME -> videoContent.setMuted(!videoContent.isMuted())
+            PillIcon.EXPAND, PillIcon.COLLAPSE -> expandWindow(window)
+        }
+        syncPanelContent()
+    }
+
+    /** EXPAND fills most of the frame with the window; the same glyph puts it back. */
+    private fun expandWindow(window: Window) {
+        val desktop = overlay.scene.desktop ?: return
+        val rect = defaultRect(window.kind)
+        val isExpanded = window.width > Spec.REF_W - 60f
+        val next = if (isExpanded) {
+            window.copy(centerX = rect[0], centerY = rect[1], width = rect[2], height = rect[3])
+        } else {
+            window.copy(
+                centerX = Spec.REF_W / 2f,
+                centerY = Spec.REF_H / 2f,
+                width = Spec.REF_W - 32f,
+                height = Spec.REF_H - 220f
+            )
+        }
+        Log.i(TAG, "window ${window.id} expanded=$isExpanded ${next.width.toInt()}x${next.height.toInt()}")
+        overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+    }
+
     private fun requestCamera() {
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         if (granted) startCamera() else permissionLauncher.launch(Manifest.permission.CAMERA)
@@ -547,6 +716,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     @Deprecated("The platform's dispatcher is the modern path, but this keeps back working on 26+")
     override fun onBackPressed() {
         val scene = overlay.scene
+        val focusedWindow = scene.desktop?.focused()
+        if (focusedWindow != null) {
+            Log.i(TAG, "back closes the window")
+            closeWindow(focusedWindow)
+            return
+        }
         if (scene.panels.isNotEmpty()) {
             Log.i(TAG, "back closes the panel")
             closePanel()

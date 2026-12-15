@@ -20,6 +20,9 @@ import ar.instinct.core.PillIcon
 import ar.instinct.core.Scene
 import ar.instinct.core.ScenePainter
 import ar.instinct.core.Spec
+import ar.instinct.core.Window
+import ar.instinct.core.WindowPainter
+import ar.instinct.core.WindowPart
 import ar.instinct.core.withYawDegrees
 
 /**
@@ -63,10 +66,16 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when a glyph on the focused panel's control pill is tapped. */
     var onPanelAction: ((Panel, PillIcon) -> Unit)? = null
 
+    /** Fired when a glyph on a window's floating pill is tapped. */
+    var onWindowAction: ((Window, PillIcon) -> Unit)? = null
+
+    /** Fired by a window's close control, wherever the current chrome style draws it. */
+    var onWindowClose: ((Window) -> Unit)? = null
+
     /** Fired after a panel has been moved or resized, so the arrangement can be saved. */
     var onPanelGeometryChanged: (() -> Unit)? = null
 
-    private enum class Drag { NONE, MOVE, RESIZE, SCRUB }
+    private enum class Drag { NONE, MOVE, RESIZE, SCRUB, WINDOW }
     private var drag = Drag.NONE
     private var dragPanelId: String? = null
     private var dragStartX = 0f
@@ -132,8 +141,26 @@ class OverlayView(context: Context) : View(context) {
         if (next != scene) scene = next
     }
 
-    /** Starts a move or a resize if the touch began on a panel's handle bar or corner bracket. */
+    /**
+     * Starts a drag. A window's drag strip is whatever the chrome style says it is: the title bar in
+     * the light style, the handle bar inside the bottom edge in the dark one. Panels keep their own
+     * handle and corner for the older launcher flow.
+     */
     private fun beginDrag(x: Float, y: Float) {
+        val desktop = effective.desktop
+        if (desktop != null) {
+            val hit = WindowPainter.resolve(desktop, effective.chrome, x, y)
+            if (hit != null && hit.part == WindowPart.DRAG) {
+                drag = Drag.WINDOW
+                dragPanelId = hit.window.id
+                dragStartX = x
+                dragStartY = y
+                dragStartCenterX = hit.window.centerX
+                dragStartCenterY = hit.window.centerY
+                Log.i(tag, "window drag start ${hit.window.id} at ${x.toInt()},${y.toInt()}")
+            }
+            return
+        }
         val focused = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull() ?: return
         val handleY = focused.bottom - Spec.HANDLE_H
         val onHandle = kotlin.math.abs(y - handleY) <= 14f &&
@@ -162,9 +189,17 @@ class OverlayView(context: Context) : View(context) {
         dragStartHeight = focused.height
     }
 
-    /** Applies the drag to the panel. Returns true when the panel actually changed. */
+    /** Applies the drag to the panel or the window. Returns true when something actually changed. */
     private fun updateDrag(x: Float, y: Float): Boolean {
         if (drag == Drag.NONE) return false
+        if (drag == Drag.WINDOW) {
+            val id = dragPanelId ?: return false
+            val desktop = scene.desktop ?: return false
+            val moved = desktop.place(id, dragStartCenterX + (x - dragStartX), dragStartCenterY + (y - dragStartY))
+            if (moved == desktop) return false
+            scene = scene.copy(desktop = moved)
+            return true
+        }
         val id = dragPanelId ?: return false
         val dx = x - dragStartX
         val dy = y - dragStartY
@@ -195,7 +230,7 @@ class OverlayView(context: Context) : View(context) {
                         centerY = dragStartTop + h / 2f
                     )
                 }
-                Drag.NONE, Drag.SCRUB -> panel
+                Drag.NONE, Drag.SCRUB, Drag.WINDOW -> panel
             }
         }
         if (drag == Drag.SCRUB) {
@@ -254,8 +289,13 @@ class OverlayView(context: Context) : View(context) {
         )
     }
 
-    /** The focused panel's rectangle in reference units, for the touch log. */
+    /** The focused window's or panel's rectangle in reference units, for the touch log. */
     private fun rectOf(): String {
+        val window = effective.desktop?.focused()
+        if (window != null) {
+            return "window ${window.id} ${window.left.toInt()},${window.top.toInt()}," +
+                "${window.right.toInt()},${window.bottom.toInt()}"
+        }
         val p = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull()
             ?: return "none"
         return "${p.left.toInt()},${p.top.toInt()},${p.right.toInt()},${p.bottom.toInt()}"
@@ -327,6 +367,49 @@ class OverlayView(context: Context) : View(context) {
         }
 
         Log.i(tag, "UP ${x.toInt()},${y.toInt()} drag=$drag rect=${rectOf()}")
+        // A window drag ends here, so it is never read as a tap on the window underneath it.
+        if (drag == Drag.WINDOW) {
+            val moved = updateDrag(x, y)
+            val id = dragPanelId
+            drag = Drag.NONE
+            Log.i(tag, "window drag settled moved=$moved rect=${rectOf()}")
+            // A press on the drag strip that never moved is a tap on the window: bring it forward,
+            // otherwise a window behind another could only be reached by dragging it.
+            if (!moved && id != null) {
+                val desktop = scene.desktop
+                if (desktop != null && !desktop.isFocused(id)) {
+                    Log.i(tag, "window raise $id")
+                    scene = scene.copy(desktop = desktop.raise(id))
+                }
+            }
+            return true
+        }
+        // Windows: the pill drives the focused window, the close control closes it, and a tap
+        // anywhere on a window brings it forward.
+        val desktop = effective.desktop
+        if (desktop != null) {
+            val hit = WindowPainter.resolve(desktop, effective.chrome, x, y)
+            if (hit != null) {
+                when (hit.part) {
+                    WindowPart.PILL_GLYPH -> {
+                        val glyph = hit.glyph
+                        Log.i(tag, "window pill $glyph on ${hit.window.id}")
+                        if (glyph != null) onWindowAction?.invoke(hit.window, glyph)
+                    }
+                    WindowPart.CLOSE -> {
+                        Log.i(tag, "window close ${hit.window.id}")
+                        onWindowClose?.invoke(hit.window)
+                    }
+                    WindowPart.DRAG, WindowPart.BODY -> {
+                        if (!desktop.isFocused(hit.window.id)) {
+                            Log.i(tag, "window raise ${hit.window.id}")
+                            scene = scene.copy(desktop = desktop.raise(hit.window.id))
+                        }
+                    }
+                }
+            }
+            return true
+        }
         // A drag has to finish here even when no launcher is open: a panel is exactly the case where
         // the launcher has already handed the frame over, and the old order skipped saving geometry.
         if (drag != Drag.NONE) {

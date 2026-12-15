@@ -37,7 +37,14 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         // The launcher owns the frame while it is open: panels are not drawn under it, so a tile can
         // never sit on top of panel text or a button.
         val launcherOpen = (scene.launcher?.alpha ?: 0f) > 0.5f
-        if (!launcherOpen) for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
+        if (!launcherOpen) {
+            val desktop = scene.desktop
+            if (desktop != null) {
+                WindowPainter.paint(c, desktop, scene.chrome, glassEnabled)
+            } else {
+                for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
+            }
+        }
         scene.launcher?.let { drawLauncher(c, it) }
         scene.hud?.let { drawHud(c, it) }
         scene.hand?.takeIf { it.visible }?.let { drawHand(c, it) }
@@ -138,107 +145,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val pitch = (pillW - 28f) / (icons.size - 1).coerceAtLeast(1)
         val startX = l + 14f
         icons.forEachIndexed { index, icon ->
-            drawPillIcon(c, icon, startX + pitch * index, cy)
-        }
-    }
-
-    private fun drawPillIcon(c: Canvas2D, icon: PillIcon, x: Float, y: Float) {
-        val g = Spec.CONTROL_GLYPH
-        when (icon) {
-            PillIcon.PLAY -> {
-                c.fillCircle(x, y, Spec.PLAY_CIRCLE / 2f, Palette.GLYPH)
-                c.fillPolygon(
-                    floatArrayOf(x - g * 0.14f, y - g * 0.24f, x + g * 0.26f, y, x - g * 0.14f, y + g * 0.24f),
-                    Palette.BLACK
-                )
-            }
-            PillIcon.PAUSE -> {
-                c.fillCircle(x, y, Spec.PLAY_CIRCLE / 2f, Palette.GLYPH)
-                c.fillRoundRect(x - g * 0.18f, y - g * 0.22f, x - g * 0.04f, y + g * 0.22f, 1.5f, Palette.BLACK)
-                c.fillRoundRect(x + g * 0.04f, y - g * 0.22f, x + g * 0.18f, y + g * 0.22f, 1.5f, Palette.BLACK)
-            }
-            PillIcon.REWIND -> {
-                chevron(c, x + 2f, y, g * 0.26f, 1f)
-                chevron(c, x - 3f, y, g * 0.26f, 1f)
-            }
-            PillIcon.FORWARD -> {
-                chevron(c, x - 2f, y, g * 0.26f, -1f)
-                chevron(c, x + 3f, y, g * 0.26f, -1f)
-            }
-            PillIcon.VOLUME, PillIcon.MUTE -> {
-                val speaker = floatArrayOf(
-                    x - g * 0.30f, y - g * 0.10f,
-                    x - g * 0.12f, y - g * 0.10f,
-                    x + g * 0.06f, y - g * 0.28f,
-                    x + g * 0.06f, y + g * 0.28f,
-                    x - g * 0.12f, y + g * 0.10f,
-                    x - g * 0.30f, y + g * 0.10f
-                )
-                c.fillPolygon(speaker, Palette.GLYPH)
-                if (icon == PillIcon.VOLUME) {
-                    c.strokeCircle(x + g * 0.22f, y, g * 0.20f, Palette.GLYPH, 1.6f)
-                } else {
-                    c.line(x + g * 0.16f, y - g * 0.16f, x + g * 0.36f, y + g * 0.16f, Palette.GLYPH, 1.6f)
-                    c.line(x + g * 0.36f, y - g * 0.16f, x + g * 0.16f, y + g * 0.16f, Palette.GLYPH, 1.6f)
-                }
-            }
-            PillIcon.EXPAND -> {
-                arrow(c, x - 2f, y + 2f, x + g * 0.30f, y - g * 0.30f, Palette.GLYPH)
-                arrow(c, x - 2f, y - 2f, x + g * 0.30f, y + g * 0.30f, Palette.GLYPH)
-            }
-            PillIcon.COLLAPSE -> {
-                arrow(c, x + g * 0.30f, y - g * 0.30f, x - 4f, y + 4f, Palette.GLYPH)
-                arrow(c, x + g * 0.30f, y + g * 0.30f, x - 4f, y - 4f, Palette.GLYPH)
-            }
-            PillIcon.CLOSE -> {
-                c.line(x - g * 0.26f, y - g * 0.26f, x + g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
-                c.line(x + g * 0.26f, y - g * 0.26f, x - g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
-            }
-            PillIcon.BACK -> chevron(c, x, y, g * 0.34f, 1f)
-            PillIcon.RELOAD -> {
-                c.strokeCircle(x, y, g * 0.30f, Palette.GLYPH, 1.8f)
-                c.fillPolygon(
-                    floatArrayOf(x + g * 0.30f, y - g * 0.32f, x + g * 0.44f, y - g * 0.16f, x + g * 0.20f, y - g * 0.12f),
-                    Palette.CHROME_FILL_STRONG
-                )
-            }
-        }
-    }
-
-    private fun chevron(c: Canvas2D, x: Float, y: Float, r: Float, dir: Float) {
-        c.polyline(
-            floatArrayOf(x + r * dir, y - r, x - r * dir, y, x + r * dir, y + r),
-            Palette.GLYPH, 2f
-        )
-    }
-
-    private fun arrow(c: Canvas2D, fromX: Float, fromY: Float, toX: Float, toY: Float, color: Int) {
-        c.line(fromX, fromY, toX, toY, color, 1.8f)
-        val dx = toX - fromX
-        val dy = toY - fromY
-        val len = kotlin.math.sqrt(dx * dx + dy * dy)
-        if (len < 0.01f) return
-        val ux = dx / len
-        val uy = dy / len
-        val head = 5f
-        c.line(toX, toY, toX - ux * head - uy * head * 0.7f, toY - uy * head + ux * head * 0.7f, color, 1.8f)
-        c.line(toX, toY, toX - ux * head + uy * head * 0.7f, toY - uy * head - ux * head * 0.7f, color, 1.8f)
-    }
-
-    private fun doubleArrow(c: Canvas2D, fromX: Float, fromY: Float, toX: Float, toY: Float, color: Int) {
-        c.line(fromX, fromY, toX, toY, color, 1.8f)
-        val dx = toX - fromX
-        val dy = toY - fromY
-        val len = kotlin.math.sqrt(dx * dx + dy * dy)
-        if (len < 0.01f) return
-        val ux = dx / len
-        val uy = dy / len
-        val head = 4.5f
-        for (sign in listOf(1f, -1f)) {
-            val px = if (sign > 0) toX else fromX
-            val py = if (sign > 0) toY else fromY
-            c.line(px, py, px - ux * head * sign - uy * head * 0.7f * sign, py - uy * head * sign + ux * head * 0.7f * sign, color, 1.8f)
-            c.line(px, py, px - ux * head * sign + uy * head * 0.7f * sign, py - uy * head * sign - ux * head * 0.7f * sign, color, 1.8f)
+            Glyphs.pillIcon(c, icon, startX + pitch * index, cy)
         }
     }
 
@@ -310,7 +217,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         actionPill(c, startX + (Spec.ACTION_PILL_W + gap) * 2f, "فتح لوحة", a)
 
         // Page arrow
-        chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)
+        Glyphs.chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)
 
         state.palm?.let { drawPalmButton(c, it, 1f) }
     }

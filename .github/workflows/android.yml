@@ -73,6 +73,7 @@ jobs:
           # stable build and launches it once, so the APK handed to the user has been run.
           script: |
             bash scripts/capture-scenes.sh
+            bash scripts/capture-windows.sh
             bash scripts/release-check.sh
       - uses: actions/upload-artifact@v4
         if: always()

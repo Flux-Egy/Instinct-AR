@@ -88,6 +88,49 @@ object Fixtures {
 
     val vr = Scene(launcher = LauncherState(pageIndex = 0), vrMode = true)
 
+    // ---------------------------------------------------------------- desktop windows
+
+    /** The browser window a capture opens: a page, a tab strip, and the dark pill above it. */
+    fun browserWindow(z: Int = 2) = Window(
+        id = "browser",
+        kind = WindowKind.WEB,
+        title = "المتصفح",
+        centerX = 330f,
+        centerY = 580f,
+        width = 460f,
+        height = 300f,
+        z = z,
+        appId = "browser",
+        contentUrl = "https://example.com",
+        tabs = listOf("جوجل", "الأخبار", "فيديو"),
+        selectedTab = 0
+    )
+
+    /** A clip window behind the browser: portrait, with a control bar in its bottom slot. */
+    fun videoWindow(z: Int = 1) = Window(
+        id = "clip",
+        kind = WindowKind.VIDEO,
+        title = "فيديو",
+        centerX = 168f,
+        centerY = 230f,
+        width = 296f,
+        height = 232f,
+        z = z,
+        appId = "video",
+        controlBar = true,
+        progress = 0.4f
+    )
+
+    val desktop = Scene(desktop = Desktop(listOf(browserWindow(z = 1))))
+
+    val desktopTwo = Scene(desktop = Desktop(listOf(videoWindow(z = 1), browserWindow(z = 2))))
+
+    /** The same two windows in the light title-bar chrome, for the side-by-side capture. */
+    val desktopLight = Scene(
+        desktop = Desktop(listOf(videoWindow(z = 1), browserWindow(z = 2))),
+        chrome = LightBarChrome
+    )
+
     val all: Map<String, Scene> = linkedMapOf(
         "launcher" to launcher,
         "launcher-palm" to launcherPalm,
@@ -98,15 +141,27 @@ object Fixtures {
         "web" to web,
         "env" to envMenu,
         "hud" to hud,
-        "vr" to vr
+        "vr" to vr,
+        "desktop" to desktop,
+        "desktop-two" to desktopTwo,
+        "desktop-light" to desktopLight
     )
 
     fun byName(name: String?): Scene = all[name] ?: launcher
 }
 
-/** Shifts panels sideways as the head turns, so a turn moves the world rather than the interface. */
+/**
+ * Shifts panels and windows sideways as the head turns, so a turn moves the world rather than the
+ * interface. Windows are anchored to the room the same way the reference's panels are (07 00:19).
+ */
 fun Scene.withYawDegrees(yawDeg: Float, pixelsPerDegree: Float = 5f): Scene {
-    if (panels.isEmpty()) return this
+    if (panels.isEmpty() && desktop == null) return this
     val dx = -yawDeg * pixelsPerDegree
-    return copy(panels = panels.map { it.copy(centerX = it.centerX + dx) })
+    val movedDesktop = desktop?.let { d ->
+        Desktop(d.windows.map { it.copy(centerX = it.centerX + dx) })
+    }
+    return copy(
+        panels = panels.map { it.copy(centerX = it.centerX + dx) },
+        desktop = movedDesktop
+    )
 }
