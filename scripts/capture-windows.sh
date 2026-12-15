@@ -85,6 +85,12 @@ shot controlbar-paused
 adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-paused.txt 2>&1 || true
 grep -q "window control PAUSE on win-clip" logs/controlbar-paused.txt || {
   echo "the pause control did not answer: no control dispatch in logs/controlbar-paused.txt" >&2; exit 1; }
+# The mute tap missed once in three runs with no DOWN line at all, so capture the state right before it:
+# the picture says whether the bar was where the log said, and the touch log says whether the press
+# reached the overlay or went to a real view.
+shot controlbar-before-mute
+adb logcat -d -s InstinctTouch > logs/controlbar-touch-before-mute.txt 2>&1 || true
+adb logcat -d -s InstinctAR > logs/controlbar-app-before-mute.txt 2>&1 || true
 tapxy "$mute"
 sleep 2
 shot controlbar-muted
