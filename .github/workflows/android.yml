@@ -33,7 +33,25 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       - name: Unit tests, layout previews, debug and stable APKs
-        run: ./gradlew :core:test :preview:run :app:assembleDebug :app:assembleRelease --console=plain
+        # Six branches build at once, and Maven Central starts answering 429 Too Many Requests. A
+        # dependency that failed to resolve is retried; anything else fails on the first attempt, so
+        # a real error is never hidden behind a retry.
+        run: |
+          set -uo pipefail
+          log=$(mktemp)
+          for attempt in 1 2 3; do
+            if ./gradlew :core:test :preview:run :app:assembleDebug :app:assembleRelease --console=plain 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if grep -qE "status code 429|Could not resolve|Could not GET" "$log"; then
+              echo "transient dependency failure on attempt $attempt, retrying in 30s"
+              sleep 30
+            else
+              exit 1
+            fi
+          done
+          echo "gave up after three attempts"
+          exit 1
         env:
           INSTINCT_KEYSTORE_PATH: ${{ runner.temp }}/instinct-release.jks
           INSTINCT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
