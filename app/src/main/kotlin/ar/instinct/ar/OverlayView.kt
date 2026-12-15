@@ -332,15 +332,24 @@ class OverlayView(context: Context) : View(context) {
         return "${p.left.toInt()},${p.top.toInt()},${p.right.toInt()},${p.bottom.toInt()}"
     }
 
+    /**
+     * The scene the next frame will paint, with the head's turn applied.
+     *
+     * The paint and the real content views inside a window both read this. A page placed from the
+     * unturned model stays on the glass while its frame turns away with the room, which is a page
+     * sliding out of its own window.
+     */
+    fun paintedScene(): Scene = if (environment == null) {
+        scene.withYawDegrees(yawDeg)
+    } else {
+        scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
-        effective = if (environment == null) {
-            scene.withYawDegrees(yawDeg)
-        } else {
-            scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
-        }
+        effective = paintedScene()
         drawnScene = effective
         painter.paint(
             AndroidCanvas(canvas, context.assets, apps, backdrop),

@@ -423,6 +423,32 @@ class TouchTargetTest {
 
 
     @Test
+    fun anExpandedWindowIsHitWhereItIsDrawnWhenTheHeadTurns() {
+        // EXPAND fills most of the frame: 544 x 804 in the middle of the 576 x 1024 room. Almost the
+        // whole glass is covered, so what keeps it a window standing in the room rather than a picture
+        // pasted on the glass is that the turn moves it. Ten degrees moves it fifty pixels like every
+        // other window, and a tap has to follow it there.
+        val expanded = Window(
+            id = "win-browser",
+            kind = WindowKind.WEB,
+            title = "",
+            centerX = Spec.REF_W / 2f,
+            centerY = Spec.REF_H / 2f,
+            width = Spec.REF_W - 32f,
+            height = Spec.REF_H - 220f
+        )
+        val flat = Scene(desktop = Desktop(listOf(expanded)))
+        val turned = flat.withYawDegrees(10f)
+        val drawn = turned.desktop!!.byId("win-browser")!!
+        assertEquals(Spec.REF_W / 2f - 50f, drawn.centerX, 0.01f, "ten degrees moves the window fifty pixels")
+        assertEquals(expanded.width, drawn.width, 0.01f, "the turn moves the window, it does not resize it")
+        // x = 540 is inside the flat rectangle (16..560) and outside the turned one (-34..510).
+        assertNotNull(hit(flat, 540f, 200f), "the flat rectangle covers 540")
+        assertNull(hit(turned, 540f, 200f), "a tap past the edge the window is drawn at lands on nothing")
+        assertNotNull(hit(turned, 480f, 200f), "a tap inside the drawn edge still lands on the window")
+    }
+
+    @Test
     fun everyWindowTargetIdReadsBackToTheWindowItBelongsTo() {
         // The overlay resolves a tapped target by parsing its id back to a window. A glyph target has
         // one more segment than a drag target, and reading back from the last colon turned

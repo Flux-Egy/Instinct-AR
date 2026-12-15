@@ -463,6 +463,22 @@ adb logcat -d -s InstinctAR | grep -E "window page" > logs/scroll-rect-after.txt
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== an expanded window stands in the room when the head turns =="
+# EXPAND fills most of the frame, so the one thing that keeps it a window standing in the room is that
+# the turn moves it. Ten degrees moves every window fifty pixels: the drawn rectangle and the page
+# inside it both have to shift by that much, and the flat frame is the control for the comparison.
+for turn in windowturn windowturn-turned; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$turn" > "logs/launch-$turn.txt" 2>&1 || true
+  sleep 8
+  adb exec-out screencap -p > "screenshots/$turn.png" || true
+  adb logcat -d -s InstinctAR | grep -E "turn yaw|window page" > "logs/$turn.txt" 2>&1 || true
+  adb logcat -d -s InstinctAR | grep -E "window win-browser wasExpanded" > "logs/$turn-expanded.txt" 2>&1 || true
+  adb logcat -d -b crash > "logs/crash-$turn.txt" 2>&1 || true
+  adb shell am force-stop ar.instinct.ar
+done
+
 echo "== the older panel path still resizes from its corner =="
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
