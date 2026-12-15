@@ -1,6 +1,7 @@
 package ar.instinct.preview
 
 import ar.instinct.core.Canvas2D
+import ar.instinct.core.Equirect
 import ar.instinct.core.TextAlign
 import ar.instinct.core.TextWeight
 import java.awt.BasicStroke
@@ -187,22 +188,51 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         return true
     }
 
+    override fun pushWindowTransform(left: Float, top: Float, width: Float, height: Float, tiltDeg: Float): Boolean =
+        // AffineTransform cannot express a perspective divide. The preview is a layout aid, so it draws
+        // the flat window and leaves the tilt to the device captures.
+        false
+
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return
-        val srcW = (pano.width * (fovDeg / 360.0)).toInt().coerceAtLeast(1)
-        val srcH = (srcW * ((db - dt) / (dr - dl))).toInt().coerceAtMost(pano.height)
-        val srcY = ((pano.height - srcH) * 0.45).toInt().coerceAtLeast(0)
+        val dstW = dr - dl
+        val dstH = db - dt
+        if (dstW <= 0f || dstH <= 0f) return
+        val srcW = (pano.width * (fovDeg / 360.0)).toInt().coerceIn(1, pano.width)
         var srcX = (((yawDeg / 360.0) * pano.width + pano.width / 2.0) - srcW / 2.0).toInt()
         srcX = ((srcX % pano.width) + pano.width) % pano.width
+        // Strip by strip, so the rows follow a rectilinear view instead of the panorama's row order.
+        val vFov = Equirect.verticalFovDeg(fovDeg, dstW, dstH)
+        for (band in 0 until Equirect.BANDS) {
+            val (rowTop, rowBottom) = Equirect.bandRows(band, Equirect.BANDS, vFov)
+            val srcTop = (rowTop * pano.height).toInt().coerceIn(0, pano.height - 1)
+            val srcBottom = (rowBottom * pano.height).toInt().coerceIn(srcTop + 1, pano.height)
+            val bandTop = dt + dstH * band / Equirect.BANDS
+            val bandBottom = dt + dstH * (band + 1) / Equirect.BANDS
+            drawPanoBand(pano, srcX, srcW, srcTop, srcBottom, dl, bandTop, dr, bandBottom)
+        }
+    }
+
+    private fun drawPanoBand(
+        pano: java.awt.image.BufferedImage,
+        srcX: Int,
+        srcW: Int,
+        srcTop: Int,
+        srcBottom: Int,
+        dl: Float,
+        dt: Float,
+        dr: Float,
+        db: Float
+    ) {
         val firstW = minOf(srcW, pano.width - srcX)
         val dstFirst = dl + (dr - dl) * (firstW.toFloat() / srcW)
         g.drawImage(pano, dl.toInt(), dt.toInt(), dstFirst.toInt(), db.toInt(),
-            srcX, srcY, srcX + firstW, srcY + srcH, null)
+            srcX, srcTop, srcX + firstW, srcBottom, null)
         if (firstW < srcW) {
             val restW = srcW - firstW
             val dstRest = dstFirst + (dr - dl) * (restW.toFloat() / srcW)
             g.drawImage(pano, dstFirst.toInt(), dt.toInt(), dstRest.toInt(), db.toInt(),
-                0, srcY, restW, srcY + srcH, null)
+                0, srcTop, restW, srcBottom, null)
         }
     }
 

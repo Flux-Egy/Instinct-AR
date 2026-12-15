@@ -177,3 +177,46 @@ missing; it is never rounded up to a pass.
   `web metric y=.. scale=..` from the page itself.
 - The tab strip and the control bar are drawn and hit from the same numbers (core/WindowStrips.kt),
   with unit tests in `:core:test` for the geometry, and CI taps them on the window scenes.
+## Update: rooms, camera path and anchoring
+
+- Camera work runs on its own thread. Analysis frames are sampled straight out of the camera plane
+  into the 96x170 backdrop, so no full-size bitmap is allocated per frame; the preview is capped at
+  720p and the analysis stream at 480p. A frame the backdrop cannot use is dropped, not queued.
+- Every run logs `camera bound preview=… analysis=…` and a `camera stats frames=… fps=… dropped=…
+  analysisMs=…` line every two seconds, so frame rate is evidence from the log rather than a claim.
+- If the camera binds but never delivers a frame, a five second watchdog shows the same Arabic
+  notice as a refused permission.
+- The environment menu's slot crops go through the same rectilinear row mapping as the room, so a slot
+  shows the room the way the room itself is drawn. The crops and the label fitting came from feat/look;
+  this branch only changed how the panorama inside them is sampled.
+- Rooms are drawn through a rectilinear row mapping (`core/…/Equirect.kt`, covered by unit tests),
+  which removes the squash toward the top and bottom of the frame.
+- A panel's real content now follows the turned frame: the page is placed from the scene the painter
+  drew, so turning the head moves the frame and the page together. The head turn is low-passed so
+  sensor noise does not shake the room.
+
+| Path | How it is exercised | Evidence in the artifact |
+| --- | --- | --- |
+| Camera frames arrive and keep arriving | plain `am start`, no extras, 16 seconds | `camera-live.png`, `logs/camera.txt` |
+| Camera frame rate and cost | the `camera stats` lines | `logs/camera.txt` |
+| Palm button over live passthrough | two taps at (150, 690) | `camera-palm-closed.png`, `camera-palm-reopened.png`, `logs/camera-palm.txt` |
+| All ten environment slots | the menu is opened and each slot tapped in turn | `room-menu.png`, `room-slot-0.png` … `room-slot-9.png`, `logs/env-slots.txt` |
+| A panel stays in the room as the head turns | `--es yaw 0/10/-10/30` with a real page open | `anchor-yaw-0.png` … `anchor-yaw-30.png`, `logs/anchor.txt`, `logs/anchor-check.txt` |
+
+| A window stands in the room | `--es scene windows --es yaw 0/15/-15` with a real page inside | `window-tilt-0.png`, `window-tilt-15.png`, `window-tilt--15.png`, `logs/window-tilt.txt`, `logs/window-tilt-check.txt` |
+| The page leans with its window | the check below, on the same run | `logs/window-tilt-check.txt` |
+
+The window check fails the run unless the scene turned, the window moved with the room, the page was
+placed on the content rect its chrome carved, and every corner of that content rect projects inside
+the window's own quad. The projection in the check is written again in Python rather than called
+from the app, so a bug in the app's projection cannot agree with itself.
+
+The anchoring step is checked, not just captured: `logs/anchor-check.txt` fails the run when the
+scene did not turn to the requested angle, or when the page is not four pixels inside the frame the
+room moved. `--es yaw <degrees>` is a capture aid; the live app always follows the rotation sensor,
+and the sensor is left unregistered while a fixed turn is set (it pulled the room back to the real
+azimuth within a second and emptied the check of meaning).
+
+The camera's bound sizes are in `logs/camera.txt` on every run. The preview asks for 1080p through a
+ResolutionSelector and falls back downward; a target size set the older way was ignored and the
+preview bound at 640x480, which is soft once it fills the frame.

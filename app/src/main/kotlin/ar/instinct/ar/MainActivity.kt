@@ -8,9 +8,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import android.util.Size
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +25,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -37,6 +42,8 @@ import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
+import ar.instinct.core.Projection
+import ar.instinct.core.Scene
 import ar.instinct.core.Spec
 import ar.instinct.core.Taskbar
 import ar.instinct.core.ChromeTokens
@@ -44,6 +51,9 @@ import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
 import ar.instinct.core.WindowShape
 import ar.instinct.core.WindowStrips
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Single activity. Modes:
@@ -68,12 +78,46 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var assetArg: String? = null
     private var packageArg: String? = null
 
+    /** A fixed head turn for a capture, in degrees; null means the real sensor drives it. */
+    private var fixedYaw: Float? = null
+    private var smoothedYaw = 0f
+
     private lateinit var apps: AppRepository
     private lateinit var addedApps: AddedApps
     private lateinit var arrangement: ArrangementStore
     private lateinit var videoContent: VideoPanelView
     private var expandedFrom: Panel? = null
-    private val backdrop = BackdropBlur()
+    private lateinit var backdrop: BackdropBlur
+
+    /**
+     * Camera work runs here, not on the main thread: a frame has to be sampled, blurred and published
+     * without competing with the interface that is being drawn over it.
+     */
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val cameraFrames = AtomicLong()
+    private val cameraDropped = AtomicLong()
+    private val analysisMillis = AtomicLong()
+
+    /** Every frame the camera hands us, including the ones the backdrop throttle throws away. */
+    private val cameraDelivered = AtomicLong()
+    private var statsDelivered = 0L
+    private var statsDropped = 0L
+
+    /** Milliseconds between one camera frame and the next, as they arrive at our door. */
+    private val cameraIntervalMillis = AtomicLong()
+    private var lastCameraAt = 0L
+    private var statsIntervalSum = 0L
+
+    /** How long the overlay takes to draw, and how many times it drew, for the camera stats line. */
+    private val paintMillis = AtomicLong()
+    private val paintCount = AtomicLong()
+
+    /** Set by the capture: how often the backdrop may take a frame, and how big it is. */
+    private var backdropIntervalMs = BACKDROP_INTERVAL_MS
+    private var lastBackdropAt = 0L
+    private var statsFrames = 0L
+    private var statsAt = 0L
+    private val backdropRepaint = Runnable { overlay.invalidate() }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -142,12 +186,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         urlArg = intent?.getStringExtra(EXTRA_URL)
         assetArg = intent?.getStringExtra(EXTRA_ASSET)
         packageArg = intent?.getStringExtra(EXTRA_PKG)
+        fixedYaw = intent?.getStringExtra(EXTRA_YAW)?.toFloatOrNull()
 
         Log.i(TAG, "startup: repositories")
         apps = AppRepository(this)
         addedApps = AddedApps(this)
         arrangement = ArrangementStore(this)
 
+        backdrop = BackdropBlur(
+            width = intent?.getIntExtra(EXTRA_BACKDROP, BackdropBlur.WIDTH) ?: BackdropBlur.WIDTH,
+            height = intent?.getIntExtra(EXTRA_BACKDROP, BackdropBlur.WIDTH)
+                ?.let { it * BackdropBlur.HEIGHT / BackdropBlur.WIDTH } ?: BackdropBlur.HEIGHT
+        )
+        backdropIntervalMs = intent?.getIntExtra(EXTRA_THROTTLE, BACKDROP_INTERVAL_MS.toInt())?.toLong()
+            ?: BACKDROP_INTERVAL_MS
         val root = TouchRoot(this)
         previewView = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -155,6 +207,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            // A texture view rather than a surface view: the camera image stays inside this window, so
+            // the interface draws over it and a capture shows both.
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
         overlay = OverlayView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -188,8 +243,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
             this.onEnvironmentSelected = { id ->
                 // The room slot means the live camera, not a panorama.
-                this.environment = if (id == "room") null else id
+                val room = if (id == "room") null else id
+                Log.i(TAG, "environment selected $id room=${room ?: "live camera"}")
+                this.environment = room
                 this.scene = this.scene.copy(envMenu = false)
+                syncPanelContent()
             }
         }
         addressBar = AddressBarView(this).apply {
@@ -241,6 +299,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         Log.i(TAG, "startup: scene=${sceneName ?: "live"} env=${envName ?: "none"}")
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
+        // A capture can ask for a fixed head turn, so the room and the panels can be compared at a
+        // known angle without a sensor. The live app always follows the sensor.
+        fixedYaw?.let {
+            smoothedYaw = it
+            overlay.setYaw(it)
+            Log.i(TAG, "fixed yaw $it")
+            syncPanelContent()
+        }
 
         if (sceneName == "webpanel") {
             // Capture aid: open a real page in a panel so CI can screenshot live content. The URL
@@ -280,7 +346,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (sceneName == "windows") {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
-            overlay.post { openWindow(WindowKind.WEB, url = "https://example.com") }
+            val url = intent?.getStringExtra(EXTRA_URL) ?: "https://example.com"
+            overlay.post { openWindow(WindowKind.WEB, url = url) }
         }
         if (sceneName == "windows-two") {
             overlay.drawStandInBackground = true
@@ -467,36 +534,114 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ?: visible.lastOrNull { it.kind == WindowKind.WEB }
             val clip = desktop.focused()?.takeIf { it.kind == WindowKind.VIDEO }
                 ?: visible.lastOrNull { it.kind == WindowKind.VIDEO }
-            val pageRect = page?.let { chrome.contentRect(it) }
-            if (pageRect != null) {
+            val pageContent = page?.let { chrome.contentRect(it) }
+            if (pageContent != null) {
                 // The address bar takes a band off the top of the content rectangle and the page
                 // gets the rest, which is the order the reference's browser window shows: tabs,
                 // address, page.
                 val bar = Frame2(
-                    pageRect.left + 4f, pageRect.top + 4f,
-                    pageRect.right - 4f, pageRect.top + 4f + ADDRESS_H
+                    pageContent.left + 4f, pageContent.top + 4f,
+                    pageContent.right - 4f, pageContent.top + 4f + ADDRESS_H
                 )
                 placeContent(addressBar, bar, "address bar", 0f, 0f)
-                placeContent(panelContent, Frame2(pageRect.left, bar.bottom + 2f, pageRect.right, pageRect.bottom), "window page", 1f, 1f)
+                val body = Frame2(pageContent.left, bar.bottom + 2f, pageContent.right, pageContent.bottom)
+                // A leaned window's content rectangle is a quad, so the page is placed inside the part
+                // of it the projection keeps, and then turned onto the same plane as its frame.
+                placeContent(panelContent, page?.let { safeContentRect(it, body) }, "window page", 1f, 1f)
                 addressBar.show(page?.contentUrl ?: "", chrome.id == "light-bar")
             } else {
                 addressBar.visibility = View.GONE
                 placeContent(panelContent, null, "window page", 1f, 1f)
             }
-            placeContent(videoContent, clip?.let { chrome.contentRect(it) }, "window clip", 1f, 1f)
+            placeContent(videoContent, clip?.let { safeContentRect(it, chrome.contentRect(it)) }, "window clip", 1f, 1f)
+            applyTilt(panelContent, page)
+            applyTilt(videoContent, clip)
+            logAnchor(painted, page?.let { Frame2(it.left, it.top, it.right, it.bottom) }, pageContent, 1f)
             return
         }
-        val panels = overlay.scene.panels
-        placeContent(
-            panelContent,
-            panels.firstOrNull { it.contentUrl != null }?.frame,
-            "panel content", 4f, 14f
+        val panels = painted.panels
+        val pagePanel = panels.firstOrNull { it.contentUrl != null }
+        val clipPanel = panels.firstOrNull { it.kind == PanelKind.VIDEO }
+        placeContent(panelContent, pagePanel?.frame, "panel content", 4f, 14f)
+        placeContent(videoContent, clipPanel?.frame, "video content", 4f, 14f)
+        logAnchor(painted, pagePanel?.frame, pagePanel?.frame, 4f)
+    }
+
+    /**
+     * One line per change that says where the frame is on the glass and where its content went, so a
+     * run can prove the page turned with the frame instead of staying where the frame used to be.
+     */
+    private var lastAnchorLine = ""
+
+    private fun logAnchor(scene: Scene, frame: Frame2?, content: Frame2?, inset: Float) {
+        if (frame == null || content == null) return
+        val line = String.format(
+            java.util.Locale.US,
+            "anchor yaw=%.1f window=%d,%d,%d,%d content=%d,%d,%d,%d inset=%.0f",
+            scene.yawDeg,
+            frame.left.toInt(),
+            frame.top.toInt(),
+            frame.right.toInt(),
+            frame.bottom.toInt(),
+            content.left.toInt(),
+            content.top.toInt(),
+            content.right.toInt(),
+            content.bottom.toInt(),
+            inset
         )
-        placeContent(
-            videoContent,
-            panels.firstOrNull { it.kind == PanelKind.VIDEO }?.frame,
-            "video content", 4f, 14f
-        )
+        if (line == lastAnchorLine) return
+        lastAnchorLine = line
+        Log.i(TAG, line)
+    }
+
+    /**
+     * The part of a turned window's content area that a flat content view can fill without leaving the
+     * frame. The chrome leans; a real view cannot be trusted to lean with it on every device, so it is
+     * placed inside the leaning frame rather than allowed to spill past its edge.
+     */
+    private fun safeContentRect(window: Window, content: Frame2): Frame2 {
+        if (window.tiltDeg == 0f) return content
+        val quad = Projection.quad(content.left, content.top, content.width, content.height, window.tiltDeg)
+        val left = maxOf(quad[0], quad[6]) - content.left
+        val right = content.right - minOf(quad[2], quad[4])
+        val top = maxOf(quad[1], quad[3]) - content.top
+        val bottom = content.bottom - minOf(quad[5], quad[7])
+        val l = content.left + left.coerceAtLeast(0f)
+        val t = content.top + top.coerceAtLeast(0f)
+        val r = content.right - right.coerceAtLeast(0f)
+        val b = content.bottom - bottom.coerceAtLeast(0f)
+        if (r - l < 40f || b - t < 40f) return content
+        return Frame2(l, t, r, b)
+    }
+
+    /**
+     * Turns a real page or clip onto its window's plane. The chrome is projected through the same angle
+     * in the painter, so the page and its frame stay one surface instead of the page lying flat while
+     * the frame leans.
+     */
+    private fun applyTilt(view: View, window: Window?) {
+        val scale = if (overlay.width == 0) 1f else overlay.width / Spec.REF_W
+        val tilt = window?.tiltDeg ?: 0f
+        if (tilt == 0f) {
+            view.rotationY = 0f
+            view.cameraDistance = 1280f * resources.displayMetrics.density
+            return
+        }
+        // The projection puts the eye Projection.distance() window widths away, so the view's camera
+        // has to sit at the same distance in device pixels, or the page leans differently from its frame.
+        view.cameraDistance = Projection.distance(window!!.width) * scale
+        view.rotationY = -tilt
+        Log.i(TAG, "tilt window=${window.id} angle=$tilt cameraDistance=${view.cameraDistance.toInt()}")
+        // Read it back a moment later: a transform that is set and then reset draws a flat page, and the
+        // only way to tell those apart from a log is to ask the view afterwards.
+        view.postDelayed({
+            Log.i(
+                TAG,
+                "tilt readback view=${view.javaClass.simpleName} rotationY=${view.rotationY} " +
+                    "rotationX=${view.rotationX} camera=${view.cameraDistance.toInt()} " +
+                    "size=${view.width}x${view.height} at ${view.left},${view.top}"
+            )
+        }, 1200)
     }
 
     /** Puts a real content view exactly over the rectangle the painter drew for it. */
@@ -779,6 +924,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             height = rect[3],
             shape = shape,
             appId = identity,
+            // Every window the app opens stands in the room at the reference's angle.
+            tiltDeg = Spec.WINDOW_TILT_DEG,
             contentUrl = url,
             tabs = if (kind == WindowKind.WEB) listOf("جوجل", "الأخبار", "فيديو") else emptyList(),
             controlBar = kind == WindowKind.VIDEO
@@ -988,22 +1135,76 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (granted) startCamera() else permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    /**
+     * Binds the rear camera to the frame and to the frosted-glass backdrop.
+     *
+     * The preview is capped at 720p and the analysis stream at 480p: the backdrop is a 96 pixel wide
+     * blur, so a bigger frame buys nothing and costs the frame rate. Analysis runs on its own thread,
+     * and frames the backdrop cannot use are dropped rather than queued.
+     */
     private fun startCamera() {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
             try {
                 val provider = providerFuture.get()
-                val preview = Preview.Builder().build()
+                val preview = Preview.Builder()
+                    .setResolutionSelector(
+                        resolution(PREVIEW_W, PREVIEW_H, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+                    )
+                    .build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    .setResolutionSelector(
+                        resolution(ANALYSIS_W, ANALYSIS_H, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+                    )
                     .build()
-                analysis.setAnalyzer(ContextCompat.getMainExecutor(this)) { image ->
+                analysis.setAnalyzer(analysisExecutor) { image ->
                     feedBackdrop(image)
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                // A capture can ask for one stream at a time: two streams on one camera compete for
+                // buffers, and the only way to price that is to run each on its own.
+                when (intent?.getStringExtra(EXTRA_STREAMS) ?: STREAMS_BOTH) {
+                    STREAMS_ANALYSIS -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, analysis
+                    )
+                    STREAMS_PREVIEW -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview
+                    )
+                    else -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                    )
+                }
+                Log.i(
+                    TAG,
+                    "camera bound preview=${preview.resolutionInfo?.resolution} " +
+                        "analysis=${analysis.resolutionInfo?.resolution} " +
+                        "streams=${intent?.getStringExtra(EXTRA_STREAMS) ?: STREAMS_BOTH} " +
+                        "throttleMs=$backdropIntervalMs " +
+                        "backdrop=${backdrop.width}x${backdrop.height}"
+                )
+                lastBackdropAt = 0L
+                lastCameraAt = 0L
+                statsFrames = 0L
+                statsDelivered = 0L
+                statsDropped = 0L
+                statsIntervalSum = 0L
+                cameraIntervalMillis.set(0)
+                cameraDelivered.set(0)
+                backdrop.resetTimings()
+                paintMillis.set(0)
+                paintCount.set(0)
+                overlay.paintMillis = paintMillis
+                overlay.paintCount = paintCount
+                statsAt = SystemClock.uptimeMillis()
+                overlay.removeCallbacks(statsTick)
+                overlay.postDelayed(statsTick, STATS_INTERVAL_MS)
+                // A viewer can hold the camera open and never deliver a frame, which looks exactly like
+                // a broken app. If nothing arrives, say so the same way as a refusal.
+                overlay.removeCallbacks(cameraWatchdog)
+                overlay.postDelayed(cameraWatchdog, CAMERA_WATCHDOG_MS)
             } catch (error: Exception) {
                 // A viewer can block the camera, and some devices have none. Say so and keep drawing.
                 Log.w(TAG, "camera unavailable: ${error.message}")
@@ -1027,21 +1228,133 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         Log.i(TAG, "camera notice shown")
     }
 
-    /** Downscale the frame and hand it to the blur, then recycle it. Runs off the render path. */
+    /**
+     * Feeds one camera frame to the frosted-glass backdrop, on the analysis thread.
+     *
+     * The pixels are sampled straight out of the camera plane into the small backdrop: no full-size
+     * bitmap is allocated per frame, which is what used to make the picture stutter while the
+     * interface was being drawn over it.
+     */
     private fun feedBackdrop(image: ImageProxy) {
+        val now = SystemClock.uptimeMillis()
+        // Count every frame the camera hands over, before the throttle decides anything, and the gap
+        // since the last one: that gap is the camera's own rate, not ours.
+        cameraDelivered.incrementAndGet()
+        if (lastCameraAt != 0L) cameraIntervalMillis.addAndGet(now - lastCameraAt)
+        lastCameraAt = now
+        if (now - lastBackdropAt < backdropIntervalMs) {
+            cameraDropped.incrementAndGet()
+            image.close()
+            return
+        }
+        lastBackdropAt = now
+        val started = SystemClock.uptimeMillis()
         try {
-            val bitmap = image.toBitmap()
-            backdrop.update(bitmap)
-            overlay.invalidate()
+            val plane = image.planes.firstOrNull()
+            if (plane != null && image.format == PixelFormat.RGBA_8888) {
+                backdrop.updateFromRgba(
+                    plane.buffer,
+                    image.width,
+                    image.height,
+                    plane.rowStride,
+                    plane.pixelStride
+                )
+            } else {
+                val bitmap = image.toBitmap()
+                backdrop.update(bitmap)
+                bitmap.recycle()
+            }
+            cameraFrames.incrementAndGet()
+            overlay.post(backdropRepaint)
         } catch (error: Exception) {
             Log.w(TAG, "backdrop frame skipped: ${error.message}")
         } finally {
+            analysisMillis.addAndGet(SystemClock.uptimeMillis() - started)
             image.close()
+        }
+    }
+
+    /** Asks the camera for a size, with a rule for what to do when the sensor does not offer it. */
+    private fun resolution(width: Int, height: Int, fallback: Int): ResolutionSelector =
+        ResolutionSelector.Builder()
+            .setResolutionStrategy(ResolutionStrategy(Size(width, height), fallback))
+            .build()
+
+    /**
+     * Says out loud what the camera path is doing: how many frames arrived, how fast, how many were
+     * dropped and what one cost. Frame rate is otherwise invisible from a screenshot.
+     */
+    private val statsTick = object : Runnable {
+        override fun run() {
+            val frames = cameraFrames.get()
+            val delivered = cameraDelivered.get()
+            val dropped = cameraDropped.get()
+            val now = SystemClock.uptimeMillis()
+            val elapsed = now - statsAt
+            if (elapsed > 0) {
+                val fps = (frames - statsFrames) * 1000f / elapsed
+                val arrived = (delivered - statsDelivered) * 1000f / elapsed
+                val newFrames = frames - statsFrames
+                val gaps = delivered - statsDelivered - 1
+                val interval = if (gaps > 0) {
+                    (cameraIntervalMillis.get() - statsIntervalSum).toFloat() / gaps
+                } else 0f
+                val perFrame = if (newFrames > 0) analysisMillis.get().toFloat() / frames else 0f
+                val draws = paintCount.get()
+                val paint = if (draws > 0) paintMillis.get().toFloat() / draws else 0f
+                val samples = backdrop.sampleMs.get()
+                val blurs = backdrop.blurMs.get()
+                val publishes = backdrop.publishMs.get()
+                val taken = if (newFrames > 0) newFrames else 1
+                Log.i(
+                    TAG,
+                    String.format(
+                        java.util.Locale.US,
+                        "camera stats frames=%d fps=%.1f dropped=%d deliveredFps=%.1f gapMs=%.1f " +
+                            "analysisMs=%.1f sampleMs=%.1f blurMs=%.1f publishMs=%.1f paintMs=%.1f " +
+                            "draws=%d backdrop=%dx%d",
+                        frames,
+                        fps,
+                        dropped,
+                        arrived,
+                        interval,
+                        perFrame,
+                        samples.toFloat() / taken,
+                        blurs.toFloat() / taken,
+                        publishes.toFloat() / taken,
+                        paint,
+                        draws,
+                        backdrop.width,
+                        backdrop.height
+                    )
+                )
+                statsFrames = frames
+                statsDelivered = delivered
+                statsDropped = dropped
+                statsIntervalSum = cameraIntervalMillis.get()
+                backdrop.resetTimings()
+                paintMillis.set(0)
+                paintCount.set(0)
+                statsAt = now
+            }
+            overlay.postDelayed(this, STATS_INTERVAL_MS)
+        }
+    }
+
+    /** Fires once after binding; if the camera never delivered a frame, the notice takes over. */
+    private val cameraWatchdog = Runnable {
+        if (cameraFrames.get() == 0L) {
+            Log.w(TAG, "camera delivered no frames")
+            overlay.drawStandInBackground = true
+            showCameraNotice()
         }
     }
 
     override fun onResume() {
         super.onResume()
+        // A capture that fixes the head turn keeps it: the sensor would pull the room back to the real
+        // azimuth within a second and quietly empty the anchoring check of meaning.
+        if (fixedYaw != null) return
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
@@ -1062,6 +1375,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         // A capture scene fixes its own head angle. The live sensor kept overwriting it a moment after
         // the scene set it, so the turned frame was captured unturned and the turn looked unproven.
         if (sceneName != null) return
+        if (fixedYaw != null) return
         val rotation = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         val orientation = FloatArray(3)
@@ -1071,7 +1385,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         var delta = azimuth - base
         while (delta > 180f) delta -= 360f
         while (delta < -180f) delta += 360f
-        overlay.setYaw(delta)
+        // A hand-held phone's azimuth jitters by about half a degree, and a panel turns about twelve
+        // pixels per degree, so the raw value shakes the room. A short low-pass keeps the turn and
+        // takes out the shake.
+        smoothedYaw += (delta - smoothedYaw) * YAW_SMOOTHING
+        overlay.setYaw(smoothedYaw)
         syncPanelContent()
     }
 
@@ -1105,6 +1423,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onDestroy() {
         overlay.removeCallbacks(progressTick)
+        overlay.removeCallbacks(statsTick)
+        overlay.removeCallbacks(cameraWatchdog)
+        analysisExecutor.shutdown()
         videoContent.release()
         videoContent.destroy()
         panelContent.destroy()
@@ -1123,5 +1444,31 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val EXTRA_URL = "url"
         const val EXTRA_ASSET = "asset"
         const val EXTRA_PKG = "pkg"
+        const val EXTRA_YAW = "yaw"
+        /** Camera experiments: backdrop width, backdrop throttle in milliseconds, and which streams. */
+        const val EXTRA_BACKDROP = "backdrop"
+        const val EXTRA_THROTTLE = "throttle"
+        const val EXTRA_STREAMS = "streams"
+        const val STREAMS_BOTH = "both"
+        const val STREAMS_ANALYSIS = "analysis"
+        const val STREAMS_PREVIEW = "preview"
+
+        /** Preview and analysis sizes. The backdrop is 96 pixels wide, so analysis stays small. */
+        private const val PREVIEW_W = 1920
+        private const val PREVIEW_H = 1080
+        private const val ANALYSIS_W = 640
+        private const val ANALYSIS_H = 480
+
+        /**
+         * How often the backdrop may take a frame: 33 ms, so it can keep up with a 30 fps camera.
+         * This was 66 ms, which accepted every second frame of a 28 fps stream and halved the
+         * picture to 13 fps for no reason but arithmetic; the work per frame is 12 ms at 96x170.
+         */
+        private const val BACKDROP_INTERVAL_MS = 33L
+        private const val STATS_INTERVAL_MS = 2000L
+        private const val CAMERA_WATCHDOG_MS = 5000L
+
+        /** How much of each new azimuth reading is taken, per sensor event. */
+        private const val YAW_SMOOTHING = 0.25f
     }
 }

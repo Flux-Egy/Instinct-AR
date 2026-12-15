@@ -195,7 +195,7 @@ object Touch {
      * window stands flat, and a flat window is the plain rectangle in [Projection]. When the field
      * arrives this is the one line that changes, and every window target follows it.
      */
-    private fun defaultTilt(window: Window): Float = 0f
+    private fun defaultTilt(window: Window): Float = window.tiltDeg
 
     fun targets(
         scene: Scene,
