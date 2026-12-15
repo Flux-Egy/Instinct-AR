@@ -373,8 +373,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ?: visible.lastOrNull { it.kind == WindowKind.WEB }
             val clip = desktop.focused()?.takeIf { it.kind == WindowKind.VIDEO }
                 ?: visible.lastOrNull { it.kind == WindowKind.VIDEO }
-            val pageRect = page?.let { chrome.contentRect(it) }
-            val clipRect = clip?.let { chrome.contentRect(it) }
+            val pageRect = page?.let { safeContentRect(it, chrome.contentRect(it)) }
+            val clipRect = clip?.let { safeContentRect(it, chrome.contentRect(it)) }
             placeContent(panelContent, pageRect, "window page", 1f, 1f)
             placeContent(videoContent, clipRect, "window clip", 1f, 1f)
             applyTilt(panelContent, page)
@@ -418,6 +418,26 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     /**
+     * The part of a turned window's content area that a flat content view can fill without leaving the
+     * frame. The chrome leans; a real view cannot be trusted to lean with it on every device, so it is
+     * placed inside the leaning frame rather than allowed to spill past its edge.
+     */
+    private fun safeContentRect(window: Window, content: Frame2): Frame2 {
+        if (window.tiltDeg == 0f) return content
+        val quad = Projection.quad(content.left, content.top, content.width, content.height, window.tiltDeg)
+        val left = maxOf(quad[0], quad[6]) - content.left
+        val right = content.right - minOf(quad[2], quad[4])
+        val top = maxOf(quad[1], quad[3]) - content.top
+        val bottom = content.bottom - minOf(quad[5], quad[7])
+        val l = content.left + left.coerceAtLeast(0f)
+        val t = content.top + top.coerceAtLeast(0f)
+        val r = content.right - right.coerceAtLeast(0f)
+        val b = content.bottom - bottom.coerceAtLeast(0f)
+        if (r - l < 40f || b - t < 40f) return content
+        return Frame2(l, t, r, b)
+    }
+
+    /**
      * Turns a real page or clip onto its window's plane. The chrome is projected through the same angle
      * in the painter, so the page and its frame stay one surface instead of the page lying flat while
      * the frame leans.
@@ -435,6 +455,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         view.cameraDistance = Projection.distance(window!!.width) * scale
         view.rotationY = -tilt
         Log.i(TAG, "tilt window=${window.id} angle=$tilt cameraDistance=${view.cameraDistance.toInt()}")
+        // Read it back a moment later: a transform that is set and then reset draws a flat page, and the
+        // only way to tell those apart from a log is to ask the view afterwards.
+        view.postDelayed({
+            Log.i(
+                TAG,
+                "tilt readback view=${view.javaClass.simpleName} rotationY=${view.rotationY} " +
+                    "rotationX=${view.rotationX} camera=${view.cameraDistance.toInt()} " +
+                    "size=${view.width}x${view.height} at ${view.left},${view.top}"
+            )
+        }, 1200)
     }
 
     /** Puts a real content view exactly over the rectangle the painter drew for it. */

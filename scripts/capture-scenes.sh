@@ -611,8 +611,18 @@ for yaw in 0 15 -15; do
   adb logcat -d -s InstinctWeb | grep "page finished" | tail -1 | sed "s/^/yaw $yaw: /" >> logs/window-tilt.txt 2>&1 || true
   sleep 2
   adb exec-out screencap -p > "screenshots/window-tilt-$yaw.png" || true
-  adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window" >> logs/window-tilt.txt 2>&1 || true
+  adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window|tilt readback" >> logs/window-tilt.txt 2>&1 || true
 done
+# A clip is an ordinary view, not a WebView. If the clip leans and the page does not, the page is the
+# thing that cannot be turned, and that is a limit to write down rather than a bug to keep chasing.
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows-two --es yaw 0 > logs/launch-window-clip.txt 2>&1 || true
+sleep 9
+adb exec-out screencap -p > screenshots/window-tilt-clip.png || true
+adb logcat -d -s InstinctAR | grep -E "tilt window|tilt readback|anchor yaw" >> logs/window-tilt.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-window-clip.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
 adb logcat -d -b crash > logs/crash-window-tilt.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 # The window leans, so the page inside it has to lean with it and stay inside its own frame.
