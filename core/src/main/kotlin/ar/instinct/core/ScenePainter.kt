@@ -260,6 +260,12 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val page = state.tiles?.let { LauncherPage(it) }
             ?: LauncherCatalog.pages[state.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
         val a = state.alpha
+        // A closed launcher keeps only its palm button: the button is what brings the launcher back,
+        // so it must stay lit while every other piece of launcher chrome goes away.
+        if (a <= 0.5f) {
+            state.palm?.let { drawPalmButton(c, it, 1f) }
+            return
+        }
         // Top pill with three glyphs, the middle one (environments) active.
         val pillL = Spec.REF_W / 2f - Spec.TOP_PILL_W / 2f
         val pillR = Spec.REF_W / 2f + Spec.TOP_PILL_W / 2f
@@ -306,7 +312,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         // Page arrow
         chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)
 
-        state.palm?.let { drawPalmButton(c, it, a) }
+        state.palm?.let { drawPalmButton(c, it, 1f) }
     }
 
     private fun actionPill(c: Canvas2D, left: Float, label: String, alpha: Float) {
