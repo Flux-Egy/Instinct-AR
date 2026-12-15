@@ -10,6 +10,9 @@
 # shell, which breaks loops and functions.
 set -uo pipefail
 
+# Every input and every capture is checked: see scripts/capture-lib.sh.
+source "$(dirname "$0")/capture-lib.sh"
+
 PKG=ar.instinct.ar
 mkdir -p screenshots logs
 : > logs/panel-checks.txt
@@ -23,10 +26,14 @@ start() {
   adb shell am start -W -n "$PKG/.MainActivity" "$@" > "$log" 2>&1 || true
 }
 
+# A CHECK that is missing fails the run. A step whose line never appeared proved nothing, and a run
+# that finishes green on it hands over a claim nobody can stand behind.
+MISSING=0
 check() { # check <label> <pattern> <file>
   if grep -q -- "$2" "$3" 2>/dev/null; then
     echo "CHECK ok $1" | tee -a logs/panel-checks.txt
   else
+    MISSING=$((MISSING + 1))
     echo "CHECK missing $1 ($3 has no '$2')" | tee -a logs/panel-checks.txt
   fi
 }
@@ -62,7 +69,7 @@ adb reverse tcp:8099 tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
 adb reverse --list >> logs/web-loading-stall.txt 2>&1 || true
 start logs/launch-web-loading.txt --es scene webpanel --es url 'http://127.0.0.1:8099/slow'
 sleep 4
-adb exec-out screencap -p > screenshots/web-loading.png || true
+shot web-loading
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
 kill "$STALLER" 2>/dev/null || true
 adb reverse --remove tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
@@ -76,7 +83,7 @@ if [ "$route" = "none" ]; then
   echo "the stall listener did not hold the page; asking a server to answer late" >> logs/web-loading-stall.txt
   start logs/launch-web-loading-slow.txt --es scene webpanel --es url 'https://httpbin.org/delay/10'
   sleep 4
-  adb exec-out screencap -p > screenshots/web-loading.png || true
+  shot web-loading
   adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
   adb shell am force-stop "$PKG"
   if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
@@ -91,13 +98,13 @@ echo "== web panel: the page cannot be reached, then retry =="
 # Port 9 refuses the connection immediately, which is the error path rather than a slow one.
 start logs/launch-web-error.txt --es scene webpanel --es url 'http://127.0.0.1:9/'
 sleep 6
-adb exec-out screencap -p > screenshots/web-error.png || true
+shot web-error
 adb logcat -d -s InstinctWeb > logs/web-error.txt 2>&1 || true
 # The retry control is centred in the panel's content rectangle, which is x 32..544, y 269..581 for
 # the default panel; its button sits just below the middle, at (288, 460).
-adb shell input tap 288 460 || true
+tap_raw 288 460
 sleep 4
-adb exec-out screencap -p > screenshots/web-error-retry.png || true
+shot web-error-retry
 adb logcat -d -s InstinctWeb > logs/web-error-retry.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-error.txt 2>&1 || true
 adb shell am force-stop "$PKG"
@@ -105,13 +112,13 @@ adb shell am force-stop "$PKG"
 echo "== web panel: a real page scrolls and zooms =="
 start logs/launch-web-scroll.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/Operating_system'
 sleep 12
-adb exec-out screencap -p > screenshots/web-scroll-before.png || true
+shot web-scroll-before
 adb logcat -d -s InstinctWeb > logs/web-scroll-before.txt 2>&1 || true
 # A swipe inside the content rectangle scrolls the page itself. The panel's handle, corner bracket
 # and control pill all sit outside that rectangle, so the drag cannot be taken by the frame.
-adb shell input swipe 288 500 288 330 400 || true
+swipe_raw 288 500 288 330 400
 sleep 3
-adb exec-out screencap -p > screenshots/web-scrolled.png || true
+shot web-scrolled
 adb logcat -d -s InstinctWeb > logs/web-scrolled.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-scroll.txt 2>&1 || true
 adb shell am force-stop "$PKG"
@@ -119,16 +126,16 @@ adb shell am force-stop "$PKG"
 echo "== video panel: mute, then unmute =="
 start logs/launch-video-mute.txt --es scene videopanel
 sleep 8
-adb exec-out screencap -p > screenshots/video-audio-on.png || true
+shot video-audio-on
 adb logcat -d -s InstinctVideo > logs/video-audio-on.txt 2>&1 || true
 # Seven glyphs from x 199.5 with a 29.5 pitch at y 256: the fourth is the volume glyph.
-adb shell input tap 288 256 || true
+tap_raw 288 256
 sleep 2
-adb exec-out screencap -p > screenshots/video-muted.png || true
+shot video-muted
 adb logcat -d -s InstinctVideo > logs/video-muted.txt 2>&1 || true
-adb shell input tap 288 256 || true
+tap_raw 288 256
 sleep 2
-adb exec-out screencap -p > screenshots/video-unmuted.png || true
+shot video-unmuted
 adb logcat -d -s InstinctVideo > logs/video-unmuted.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-video-mute.txt 2>&1 || true
 adb shell am force-stop "$PKG"
@@ -138,13 +145,13 @@ start logs/launch-video-seek.txt --es scene videopanel
 sleep 8
 adb logcat -d -s InstinctVideo > logs/video-seek-before.txt 2>&1 || true
 # Glyph 2 at x 258.5 is forward, glyph 1 at x 199.5 is rewind.
-adb shell input tap 258 256 || true
+tap_raw 258 256
 sleep 2
-adb exec-out screencap -p > screenshots/video-seek-forward.png || true
+shot video-seek-forward
 adb logcat -d -s InstinctVideo > logs/video-seek-forward.txt 2>&1 || true
-adb shell input tap 200 256 || true
+tap_raw 200 256
 sleep 2
-adb exec-out screencap -p > screenshots/video-seek-back.png || true
+shot video-seek-back
 adb logcat -d -s InstinctVideo > logs/video-seek-back.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-video-seek.txt 2>&1 || true
 adb shell am force-stop "$PKG"
@@ -152,12 +159,12 @@ adb shell am force-stop "$PKG"
 echo "== video panel: a clip that will not play says so =="
 start logs/launch-video-error.txt --es scene videopanel --es asset 'media/missing-clip.mp4'
 sleep 6
-adb exec-out screencap -p > screenshots/video-error.png || true
+shot video-error
 adb logcat -d -s InstinctVideo > logs/video-error.txt 2>&1 || true
 # The retry control is centred in the video content rectangle, x 52..524, y 284..566.
-adb shell input tap 288 460 || true
+tap_raw 288 460
 sleep 3
-adb exec-out screencap -p > screenshots/video-error-retry.png || true
+shot video-error-retry
 adb logcat -d -s InstinctVideo > logs/video-error-retry.txt 2>&1 || true
 echo "pid after the video error state: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
 adb logcat -d -b crash > logs/crash-video-error.txt 2>&1 || true
@@ -169,6 +176,7 @@ if [ "$route_now" != "none" ] && [ -n "$route_now" ] &&
    ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
   echo "CHECK ok web-loading (route $route_now, still loading when the capture was taken)" | tee -a logs/panel-checks.txt
 else
+  MISSING=$((MISSING + 1))
   echo "CHECK missing web-loading (no route held the page in its loading state)" | tee -a logs/panel-checks.txt
 fi
 check web-error "web state error" logs/web-error.txt
@@ -196,6 +204,13 @@ for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scro
 done
 if [ "$crashes" -eq 0 ]; then
   echo "CHECK ok crash-buffers-empty" | tee -a logs/panel-checks.txt
+else
+  MISSING=$((MISSING + crashes))
 fi
 
+if [ "$MISSING" -gt 0 ]; then
+  echo "this run produced $MISSING missing check(s): see logs/panel-checks.txt" >&2
+  exit 1
+fi
+echo "every check in this file produced its line"
 exit 0

@@ -3,6 +3,9 @@
 # Every window coordinate below is in the reference frame's pixel space (576 x 1024), which is the
 # device size capture-scenes.sh sets, so one unit is one pixel and the numbers match the painter.
 set -uo pipefail
+
+# Every input and every capture is checked: see scripts/capture-lib.sh.
+source "$(dirname "$0")/capture-lib.sh"
 mkdir -p screenshots logs
 
 launch() {
@@ -12,22 +15,9 @@ launch() {
   sleep 6
   adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 }
-shot() { adb exec-out screencap -p > "screenshots/$1.png" || true; }
-logs() { adb logcat -d -s InstinctAR InstinctTouch > "logs/$1.txt" 2>&1 || true; }
+logs() { adb logcat -d -s InstinctAR InstinctTouch > "logs/$1.txt" 2>&1 || { echo "logcat failed for $1" >&2; exit 1; }; }
 stop() { adb shell am force-stop ar.instinct.ar; }
 
-# A tap whose coordinates were not read is a tap that silently does nothing, and a screenshot of an
-# unchanged scene then reads as a pass. The first attempt at the strip step did exactly that: the sed
-# that pulled the tab out of the log held raw control bytes instead of backreferences, so every tap
-# below was issued with no numbers at all and the step still finished green. Coordinates are checked
-# here, and a missing pair fails the step.
-tapxy() {
-  case "${1:-}" in
-    [0-9]*,[0-9]*) ;;
-    *) echo "no tap coordinates were read from the log (got '${1:-}')" >&2; exit 1 ;;
-  esac
-  adb shell input tap "${1%,*}" "${1#*,}" || true
-}
 
 # Window geometry, as MainActivity opens it (measured shapes: wide 500 x 285, phone 290 x 500):
 #   browser  500 x 285 at (288, 600)  -> frame x  38..538, y 457..742
@@ -45,35 +35,39 @@ launch windows-two
 shot windows-two
 logs windows-two-before
 # A tap on the clip window's own frame, clear of its content, brings it forward.
-adb shell input tap 250 310 || true
+tap 250 310
 sleep 2
 shot windows-two-raised
 logs windows-two-raised
+need logs/windows-two-raised.txt "window raise win-clip" "a tap on the clip did not bring it forward"
 stop
 
 launch windows-two
 # Drag the browser by the handle bar inside its bottom edge: from (288, 735) up and left.
-adb shell input swipe 288 735 208 600 400 || true
+swipe 288 735 208 600 400
 sleep 2
 shot windows-two-dragged
 logs windows-two-dragged
+need logs/windows-two-dragged.txt "window drag start win-browser" "the handle bar did not start a drag"
 stop
 
 echo "== the floating pill drives the focused window: pause the clip, then close the page =="
 launch windows-two
 # Clip pill sits above the clip at y 58; the pause glyph is the second of six, at x 102.
-adb shell input tap 102 58 || true
+tap 102 58
 sleep 2
 shot windows-two-paused
 logs windows-two-paused
+need logs/windows-two-paused.txt "window pill " "the pill glyph did not answer"
 stop
 
 launch windows-two
 # Browser pill sits above the browser at y 431; the red X is the last of four, at x 336.
-adb shell input tap 336 431 || true
+tap 336 431
 sleep 2
 shot windows-two-closed
 logs windows-two-closed
+need logs/windows-two-closed.txt "window close win-browser" "the pill's close did not close the page window"
 stop
 
 echo "== the interface opens a window: the action pill =="
@@ -82,10 +76,11 @@ echo "== the interface opens a window: the action pill =="
 # 12 gaps, centred at y 570, so the third (فتح لوحة) is centred at (420, 570).
 launch launcher
 shot windows-launcher
-adb shell input tap 420 570 || true
+tap 420 570
 sleep 6
 shot pill-opened-window
 logs pill-opened-window
+need logs/pill-opened-window.txt "window open" "the action pill did not open a window"
 stop
 
 echo "== the same windows in the light title-bar chrome =="
@@ -93,18 +88,20 @@ launch windows-light
 shot windows-light
 logs windows-light-before
 # The clip's title bar sits at y 84..114: a tap there brings the clip to the front.
-adb shell input tap 150 100 || true
+tap 150 100
 sleep 2
 shot windows-light-raised
 logs windows-light-raised
+need logs/windows-light-raised.txt "window raise win-clip" "a tap on the title bar did not bring the clip forward"
 stop
 
 launch windows-light
 # The window buttons are at the trailing end of the title bar: close is centred at (520, 472).
-adb shell input tap 520 472 || true
+tap 520 472
 sleep 2
 shot windows-light-closed
 logs windows-light-closed
+need logs/windows-light-closed.txt "window close win-clip" "the title bar's close did not close the clip"
 stop
 
 echo "== the browser window's tab strip and address bar =="
