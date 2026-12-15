@@ -101,7 +101,9 @@ object Fixtures {
         height = 285f,
         z = z,
         appId = "browser",
-        contentUrl = "https://example.com",
+        // A page that ships in the APK, not a live domain: the tilt captures have to contain a painted
+        // page every run, and a runner without a route to example.com made them contain an empty frame.
+        contentUrl = "file:///android_asset/pages/scroll.html",
         tabs = listOf("جوجل", "الأخبار", "فيديو"),
         selectedTab = 0
     )

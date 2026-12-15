@@ -790,15 +790,19 @@ tilt_fail=0
 for yaw in 0 15 -15; do
   adb shell am force-stop ar.instinct.ar
   adb logcat -c || true
-  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw "$yaw" > logs/launch-windows-$yaw.txt 2>&1 || true
+  # The page is the one inside the APK: these three frames have to contain a painted page every run, and
+  # a runner with no route to a live domain made them contain an empty frame instead.
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw "$yaw" \
+    --es url 'file:///android_asset/pages/scroll.html' > logs/launch-windows-$yaw.txt 2>&1 || true
   sleep 6
-  # The proof image has to contain the page, not an empty frame. Wait until the page says it painted
-  # rather than trusting a fixed sleep, and record whether it did.
+  # The proof image has to contain the page, not an empty frame. Wait until the page reports itself
+  # loaded rather than trusting a fixed sleep, and record whether it did. The line to wait for is
+  # "web state ready": the panel's tag is InstinctWeb and that is what it prints when the page is up.
   for try in 1 2 3 4 5 6 7 8 9 10; do
-    if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+    if adb logcat -d -s InstinctWeb | grep -q "web state ready"; then break; fi
     sleep 2
   done
-  adb logcat -d -s InstinctWeb | grep "page finished" | tail -1 | sed "s/^/yaw $yaw: /" >> logs/window-tilt.txt 2>&1 || true
+  adb logcat -d -s InstinctWeb | grep "web state ready" | tail -1 | sed "s/^/yaw $yaw: /" >> logs/window-tilt.txt 2>&1 || true
   sleep 2
   shot "window-tilt-$yaw"
   adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window|tilt readback" >> logs/window-tilt.txt 2>&1 || true
@@ -884,16 +888,24 @@ window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
 content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
 print(f"yaw {yaw} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} placed {w}x{h} at {px},{py}")
 print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in window_quad))
-painted = sum(1 for line in open(sys.argv[1]).read().splitlines() if "page finished" in line)
-print(f"captures whose page reported it painted: {painted} of 3")
+# The app reports a loaded page as "web state ready" on the InstinctWeb tag. The check used to count a
+# "page finished" line that this build never prints, so it read 0 of 3 on every run and failed on its own
+# wrong expectation rather than on anything the app did.
+lines = open(sys.argv[1]).read().splitlines()
+painted = sum(1 for line in lines if "web state ready" in line)
+# Counted per frame: the frame under test is the -15 one, and a page that loaded in the other two says
+# nothing about it.
+painted_turned = sum(1 for line in lines if line.startswith("yaw -15:") and "web state ready" in line)
+print(f"captures whose page reported it loaded: {painted} of 3 (in the turned frame: {painted_turned})")
 turned = abs(yaw - (-15.0)) < 0.5
 moved = frames[0][1] - wl < -100
 placed_right = px == cl + inset and py == ct + inset
 contained = all(inside(window_quad, p) for p in content_corners)
-if painted == 0:
-    # A run where the page never painted proves the frame leans and nothing about the page. One of the
-    # three is enough; none of them is not evidence.
-    print("MISMATCH: the page never painted, so these captures show a frame and not the page inside it")
+if painted_turned == 0:
+    # A run where the page never loaded in the turned frame proves the frame leans and nothing about the
+    # page inside it. Loading in the straight frame is not evidence for the turned one.
+    print(f"MISMATCH: the page never reported itself loaded in the turned frame "
+          f"({painted} of 3 frames loaded), so these captures show a frame and not the page inside it")
 elif not turned:
     print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected -15)")
 elif not moved:
@@ -904,10 +916,27 @@ elif not contained:
     print("MISMATCH: the page left the window it belongs to")
 else:
     print("the page sits inside the window the room turned")
-raise SystemExit(0 if (painted > 0 and turned and moved and placed_right and contained) else 1)
+raise SystemExit(0 if (painted_turned > 0 and turned and moved and placed_right and contained) else 1)
 PY
 tilt_fail=$?
 echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
+
+# The log lines say where the page was put. They cannot say whether anything was drawn in it, and a
+# WebView that has not painted looks exactly like one that has in the log. So the turned frame is read
+# back as pixels: the page rectangle has to contain a page, not one flat colour.
+tilt_rect=$(grep -o "window page [0-9]*x[0-9]* at -\?[0-9]*,[0-9]*" logs/window-tilt.txt | tail -1 \
+  | sed -E 's/window page ([0-9]+)x([0-9]+) at (-?[0-9]+),(-?[0-9]+)/\3 \4 \1 \2/')
+echo "page rect in the turned frame: ${tilt_rect:-none}" >> logs/window-tilt-check.txt
+if ! page_pixels=$(python3 scripts/png-region.py screenshots/window-tilt--15.png $tilt_rect 2>&1); then
+  echo "the turned frame has an empty page: $page_pixels" >> logs/window-tilt-check.txt
+  tilt_fail=1
+else
+  echo "the page is drawn inside the turned frame: $page_pixels" >> logs/window-tilt-check.txt
+fi
+if [ "$tilt_fail" -ne 0 ]; then
+  echo "the window tilt check failed, see logs/window-tilt-check.txt" >&2
+  exit 1
+fi
 
 echo "== a tap on a leaned window's page lands on the page =="
 adb shell am force-stop ar.instinct.ar
@@ -918,7 +947,7 @@ adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es ya
   --es url file:///android_asset/tap-target.html > logs/launch-tilt-tap.txt 2>&1 || true
 sleep 5
 for try in 1 2 3 4 5 6 7 8 9 10; do
-  if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+  if adb logcat -d -s InstinctWeb | grep -q "web state ready"; then break; fi
   sleep 2
 done
 shot tilt-tap-before
@@ -931,7 +960,7 @@ tapy=$(echo "$rect" | cut -d, -f2)
 tap_raw $((tapx + 90)) $((tapy + 60))
 sleep 3
 shot tilt-tap-after
-adb logcat -d -s InstinctWeb | grep "page finished" > logs/tilt-tap.txt 2>&1 || true
+adb logcat -d -s InstinctWeb | grep "web state ready" > logs/tilt-tap.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-tilt-tap.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="

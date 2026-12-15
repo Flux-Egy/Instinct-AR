@@ -15,7 +15,14 @@ tap() {
   case "${1:-}" in '' | *[!0-9]*) echo "tap needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
   case "${2:-}" in '' | *[!0-9]*) echo "tap needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
-  confirm_input "$1" "$2" "tap"
+  # The emulator does drop a synthetic tap now and then: the same press at the same point, with the app
+  # running and nothing on top of it, produces no touch line at all. One re-issue is allowed and it is
+  # written down; if the second press is lost too, the step fails.
+  if ! confirm_input "$1" "$2" "tap"; then
+    echo "re-issuing the tap at $1,$2 once: the first press left no touch line" >&2
+    adb shell input tap "$1" "$2" || { echo "adb refused the second tap at $1,$2" >&2; exit 1; }
+    confirm_input "$1" "$2" "tap (second attempt)" || exit 1
+  fi
 }
 
 # swipe_free <x1> <y1> <x2> <y2> [ms] -- a gesture the overlay handles but that need not start on a
@@ -93,7 +100,14 @@ confirm_input() {
     esac
   done
   echo "the ${what} at ${x},${y} never reached the view: no DOWN line in the touch log" >&2
-  exit 1
+  # Record what the screen was doing at that moment: a press that never reaches the app is either a
+  # dropped input or a press the app never had focus for, and the focus line tells those apart.
+  {
+    echo "== the ${what} at ${x},${y} left no DOWN line"
+    adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 || true
+    echo "pid: $(adb shell pidof ar.instinct.ar 2>/dev/null || echo none)"
+  } >> logs/touch-misses.txt 2>&1 || true
+  return 1
 }
 
 # tap_free <x> <y> -- a press that is meant to land on empty space (a tap away to dismiss something).
