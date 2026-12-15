@@ -36,10 +36,11 @@ adb logcat -c || true
 adb shell am force-stop ar.instinct.ar
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
 sleep 5
-# Launcher grid in the 576-wide reference frame: second row, second tile is the browser.
+# Launcher grid in the 576-wide reference frame (Gestures.launcherSlots): with 9 tiles the second
+# row starts at x=189 with a 66 pitch, so the browser tile (index 6) sits at (255, 470).
 adb shell input tap 488 224 || true
 sleep 1
-adb shell input tap 154 470 || true
+adb shell input tap 255 470 || true
 sleep 2
 adb exec-out screencap -p > screenshots/webpanel-tap-early.png || true
 sleep 7
