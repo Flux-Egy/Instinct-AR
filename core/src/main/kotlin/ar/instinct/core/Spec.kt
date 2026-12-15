@@ -52,6 +52,8 @@ interface Canvas2D {
     /** Draws a 360 equirectangular panorama as a window of [fovDeg] degrees centred on [yawDeg]. */
     fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float)
     fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int)
+    /** Fills a rectangle with a left-to-right two-colour gradient, used for the panel curvature shading. */
+    fun fillRectGradientH(l: Float, t: Float, r: Float, b: Float, leftColor: Int, rightColor: Int)
     fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign)
     fun measureText(s: String, sizePx: Float): Float
 }
@@ -82,7 +84,8 @@ object Spec {
     const val HANDLE_H = 6f
     const val BRACKET_ARM = 26f
     const val BRACKET_STROKE = 2f
-    const val CURVATURE = 0.06f
+    /** How dark the panel shading gets at its vertical edges, i.e. how strongly it reads as curved. */
+    const val CURVATURE_SHADE = 0.34f
 
     // Launcher
     const val TOP_PILL_W = 120f

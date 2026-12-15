@@ -47,12 +47,24 @@ fun main(args: Array<String>) {
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
         if (envSlot == null) drawRoomStandIn(g)
         val effective = if (envSlot != null) scene.copy(environment = envSlot) else scene
-        painter.paint(AwtPainter(g), effective, 576f, 1024f)
+        val awt = AwtPainter(g)
+        awt.background = backgroundFor(envSlot)
+        painter.paint(awt, effective, 576f, 1024f)
         g.dispose()
         val file = File(outDir, "$name.png")
         ImageIO.write(img, "png", file)
         println("wrote ${file.absolutePath}")
     }
+}
+
+/** The same background the painter draws, kept as an image so frosted glass has something to blur. */
+private fun backgroundFor(envSlot: String?): BufferedImage {
+    val bg = BufferedImage(576, 1024, BufferedImage.TYPE_INT_RGB)
+    val g = bg.createGraphics()
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    if (envSlot == null) drawRoomStandIn(g) else drawEnvironment(g, envSlot)
+    g.dispose()
+    return bg
 }
 
 /** Crops a 70-degree window out of an equirectangular panorama and fills the 9:16 frame with it. */

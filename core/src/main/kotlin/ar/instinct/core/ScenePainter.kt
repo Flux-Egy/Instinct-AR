@@ -67,14 +67,9 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val alpha = if (p.focused) 1f else 0.85f
         // Content
         c.save()
-        if (p.curved) {
-            val poly = bulgedRect(p.left, p.top, p.right, p.bottom, Spec.CURVATURE * p.width)
-            c.fillPolygon(poly, alphaOf(contentFill(p), alpha))
-            c.polyline(closeLoop(poly), alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
-        } else {
-            c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
-            c.strokeRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
-        }
+        c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
+        if (p.curved) drawCurvature(c, p, alpha)
+        c.strokeRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
         drawContentHint(c, p, alpha)
         c.restore()
 
@@ -194,7 +189,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
                 c.line(x - g * 0.26f, y - g * 0.26f, x + g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
                 c.line(x + g * 0.26f, y - g * 0.26f, x - g * 0.26f, y + g * 0.26f, Palette.DANGER, 2.2f)
             }
-            PillIcon.BACK -> chevron(c, x, y, g * 0.34f, -1f)
+            PillIcon.BACK -> chevron(c, x, y, g * 0.34f, 1f)
             PillIcon.RELOAD -> {
                 c.strokeCircle(x, y, g * 0.30f, Palette.GLYPH, 1.8f)
                 c.fillPolygon(
@@ -488,41 +483,19 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     }
 
     /** A rectangle whose four edges bow outward, the way the wide panels read at 03 00:12. */
-    private fun bulgedRect(l: Float, t: Float, r: Float, b: Float, bow: Float): FloatArray {
-        val steps = 16
-        val pts = ArrayList<Float>(steps * 8 + 8)
-        for (i in 0..steps) {
-            val u = i.toFloat() / steps
-            val x = l + (r - l) * u
-            val y = t - bow * (1f - abs(2f * u - 1f))
-            pts.add(x); pts.add(y)
-        }
-        for (i in 0..steps) {
-            val u = i.toFloat() / steps
-            val y = t + (b - t) * u
-            val x = r + bow * (1f - abs(2f * u - 1f))
-            pts.add(x); pts.add(y)
-        }
-        for (i in steps downTo 0) {
-            val u = i.toFloat() / steps
-            val x = l + (r - l) * u
-            val y = b + bow * (1f - abs(2f * u - 1f))
-            pts.add(x); pts.add(y)
-        }
-        for (i in steps downTo 0) {
-            val u = i.toFloat() / steps
-            val y = t + (b - t) * u
-            val x = l - bow * (1f - abs(2f * u - 1f))
-            pts.add(x); pts.add(y)
-        }
-        return pts.toFloatArray()
+    /**
+     * The screen curvature of the reference's wide panels: the surface rolls away from the viewer at
+     * both vertical edges, so the shading deepens toward the left and right edges. Drawn as vertical
+     * shading bands inside the panel's own rounded outline, which keeps the shape crisp.
+     */
+    private fun drawCurvature(c: Canvas2D, p: Panel, alpha: Float) {
+        c.save()
+        c.clipRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS)
+        val shade = alphaOf(Palette.BLACK, Spec.CURVATURE_SHADE * alpha)
+        val clear = alphaOf(Palette.BLACK, 0f)
+        c.fillRectGradientH(p.left, p.top, p.centerX, p.bottom, shade, clear)
+        c.fillRectGradientH(p.centerX, p.top, p.right, p.bottom, clear, shade)
+        c.restore()
     }
 
-    private fun closeLoop(poly: FloatArray): FloatArray {
-        val out = FloatArray(poly.size + 2)
-        System.arraycopy(poly, 0, out, 0, poly.size)
-        out[poly.size] = poly[0]
-        out[poly.size + 1] = poly[1]
-        return out
-    }
 }

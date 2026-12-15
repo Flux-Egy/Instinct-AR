@@ -248,6 +248,16 @@ class AndroidCanvas(
         paint.shader = null
     }
 
+    override fun fillRectGradientH(l: Float, t: Float, r: Float, b: Float, leftColor: Int, rightColor: Int) {
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(l, 0f, r, 0f, leftColor, rightColor, Shader.TileMode.CLAMP)
+        rect.set(l, t, r, b)
+        canvas.drawRect(rect, paint)
+        paint.shader = null
+    }
+
     private fun loadEnv(id: String): Bitmap? {
         cache[id]?.let { return it }
         val manager = assets ?: return null
