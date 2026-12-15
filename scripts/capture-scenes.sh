@@ -46,7 +46,9 @@ sleep 8
 # at y 370 and y 470, so the (488, 224) this step used before was empty space: it opened nothing, and
 # the pill tap that followed was doing all the work. One tap now, on the tile, and the step has to
 # show the window it opened.
-adb logcat -d -s InstinctAR | grep "launcher tiles" | tail -1 > logs/launcher-tiles.txt
+# The launcher writes this down from the view that draws it, so its tag is InstinctTouch, not
+# InstinctAR: reading only the activity's tag found nothing and this step failed on its own filter.
+adb logcat -d -s InstinctAR InstinctTouch | grep "launcher tiles" | tail -1 > logs/launcher-tiles.txt
 need_nonempty logs/launcher-tiles.txt "launcher-tiles"
 browser=$(sed -E 's/.*browser:([0-9]+),([0-9]+).*/\1,\2/' logs/launcher-tiles.txt)
 tapxy "$browser"
