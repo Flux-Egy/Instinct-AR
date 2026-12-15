@@ -34,3 +34,14 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 
 - No Android device or emulator with hardware acceleration here, so on-device gates stay open.
 - Preview images are produced by the app's own painter but are not device captures.
+
+## Hand tracking and the palm button
+
+- There is no hand tracking. The phone's rear camera has no depth and this project has no on-device
+  hand model, so the reference's point, pinch, drag and palm gestures are not implemented as
+  gestures. What exists is the pointer and the touch screen.
+- The palm button is real and tappable, but it does not follow a palm heel, because there is no palm
+  to follow. It holds a fixed place beside the lower left of the frame and opens and closes the
+  launcher from there.
+- Camera passthrough runs on the emulator's virtual scene camera in CI. That proves the camera path
+  starts and keeps running, not that a real room looks right on a real phone.

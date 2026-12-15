@@ -130,6 +130,24 @@ done
 
 echo "== crash buffers =="
 cat logs/crash.txt || true
+echo "== palm button opens and closes the launcher =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-palm.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/palm-open.png || true
+# The palm button sits at (150, 690) with a 34 wide circle.
+adb shell input tap 150 690 || true
+sleep 2
+adb exec-out screencap -p > screenshots/palm-closed.png || true
+adb shell input tap 150 690 || true
+sleep 2
+adb exec-out screencap -p > screenshots/palm-reopened.png || true
+adb logcat -d -s InstinctTouch | grep "palm tap" > logs/palm-actions.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-palm.txt 2>&1 || true
+adb logcat -d > logs/logcat-palm.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== video panel: plays, pauses, closes =="
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true

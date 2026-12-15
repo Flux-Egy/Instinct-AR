@@ -6,7 +6,17 @@ package ar.instinct.core
  */
 object Fixtures {
 
-    val launcher = Scene(launcher = LauncherState(pageIndex = 0, alpha = 1f))
+    /**
+     * The live launcher. The palm button sits beside the lower left of the frame: without hand
+     * tracking there is no palm heel to follow, so it holds a fixed place instead of vanishing.
+     */
+    val launcher = Scene(
+        launcher = LauncherState(
+            pageIndex = 0,
+            alpha = 1f,
+            palm = PalmButton(cx = 150f, cy = 690f, launcherOpen = true)
+        )
+    )
 
     val launcherPalm = Scene(
         launcher = LauncherState(pageIndex = 0, alpha = 1f, palm = PalmButton(cx = 150f, cy = 690f, launcherOpen = true))

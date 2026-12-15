@@ -337,6 +337,25 @@ class OverlayView(context: Context) : View(context) {
             return true
         }
 
+        // Palm button: the round button beside the lower left of the frame opens and closes the
+        // launcher, and its glyph flips between X and a 2x2 grid with the launcher's state.
+        launcher.palm?.let { palm ->
+            val dx = x - palm.cx
+            val dy = y - palm.cy
+            val r = Spec.PALM_BUTTON / 2f + 14f
+            if (dx * dx + dy * dy <= r * r) {
+                val opening = launcher.alpha < 0.5f
+                Log.i(tag, "palm tap opening=$opening")
+                scene = scene.copy(
+                    launcher = launcher.copy(
+                        alpha = if (opening) 1f else 0f,
+                        palm = palm.copy(launcherOpen = opening)
+                    )
+                )
+                return true
+            }
+        }
+
         val slots = Gestures.launcherSlots(tiles.size)
         val radius = Spec.ICON_D / 2f + 10f
         tiles.forEachIndexed { index, tile ->
