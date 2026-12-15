@@ -116,9 +116,10 @@ shot windows-two
 logs windows-two-before
 # A press on a window that is not the focused one raises it and stops there: it must not also reach
 # the page or the clip under the finger, which is the click-through a desktop avoids by consuming the
-# first click. The finger lands on the clip's own content view rather than on the overlay, so the
-# press is sent raw and the proof is the line the activity logs for it.
-tap_raw 250 310
+# first click. The overlay logs this press itself ('DOWN 250,310 target=window:win-clip:body'), which
+# three runs in a row confirm, so it goes through the checked tap: a lost press is re-issued and
+# recorded instead of leaving a step that says the window did not come forward for no visible reason.
+tap 250 310
 sleep 2
 shot windows-two-raised
 logs windows-two-raised
