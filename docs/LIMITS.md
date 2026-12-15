@@ -57,18 +57,26 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 ## Touch
 
 - Every control is at least 48 dp to a finger, but not everything painted is 48 dp: the action pills
-  are 21 dp tall on a 411 dp phone and the panel control pill is 26 dp. The extra room is invisible
-  margin around the control, so the interface can be hit without looking exactly at it. What is
-  painted is still the reference's size.
-- A segmented pill (the launcher's top pill, a panel's control pill) cannot give every glyph a 48 dp
-  square: the glyphs are 30 to 59 px apart. The band around the pill is 48 dp tall and its width is
-  split between the glyphs, so the nearest glyph to the finger wins and there is no dead strip
-  between two of them.
+  are 21 dp tall on a 411 dp phone, a window's close button is 24 units across and a panel's control
+  pill is 26 dp. The extra room is invisible margin around the control, so the interface can be hit
+  without looking exactly at it. What is painted is still the reference's size.
+- A segmented pill (the launcher's top pill, a panel's control pill, a window's floating pill) cannot
+  give every glyph a 48 dp square: the glyphs are 30 to 59 px apart. The band around the pill is 48 dp
+  tall and its width is split between the glyphs, so the nearest glyph to the finger wins and there is
+  no dead strip between two of them.
 - The launcher's left top-pill glyph has no hit box at all, because it has no job (see above). A tap
   there does nothing rather than opening the environment menu by accident.
+- Windows have no resize gesture. The desktop architecture gives a window a drag strip, a close
+  control and a pill, and nothing that resizes it, so none was invented: a tap on a window's corner
+  does what a tap on the window does, which is to bring it forward. Panels still resize from their
+  corner bracket.
+- A taskbar slot exists in the touch layer for each minimised window, but nothing draws a taskbar
+  yet, so no slot is present in the app. The strip is an argument to `Touch.targets`, and the theme
+  has no taskbar rectangle to pass it: that value is needed before the slot can appear.
 - On a web panel the bottom 24 dp of the page and the bottom-right 24 dp corner belong to the panel,
-  not the page: that is where the grip and the corner bracket are. A page's own controls in those
-  strips cannot be tapped. The middle of the page scrolls normally and never moves the panel.
+  not the page: that is where the grip and the corner bracket are. A window's page keeps its whole
+  area, because the title bar and the pill sit outside the content rectangle in both chrome styles.
+  The middle of a page scrolls normally and never moves its container.
 - A video panel's grip and its scrubber each own a band: the grip above the panel's bottom edge, the
   scrubber below it. They do not overlap, so neither one can be hit when the other was meant.
 

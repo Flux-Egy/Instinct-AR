@@ -149,16 +149,22 @@ class DesktopTest {
     @Test
     fun aTapLandsOnTheGlyphThatWasDrawnThere() {
         val w = window("clip", kind = WindowKind.VIDEO)
+        val minRef = Touch.minTargetRef(576f)
         listOf(DarkPillChrome, LightBarChrome).forEach { chrome ->
             val glyphs = chrome.pillGlyphs(w)
             assertEquals(6, glyphs.size, "${chrome.id}: a clip window's pill drives playback")
+            val scene = Scene(desktop = Desktop(listOf(w)), chrome = chrome)
             glyphs.indices.forEach { index ->
                 val (gx, gy) = chrome.pillGlyphCenter(w, index)
-                val hit = chrome.pillHit(w, gx, gy)
-                assertEquals(index, hit, "${chrome.id}: tap at glyph $index resolves to glyph $index")
-                assertEquals(glyphs[index], glyphs[hit!!])
+                // The one hit test the app runs, asked the same question the finger asks.
+                val target = assertNotNull(Touch.hit(scene, gx, gy, minRef), "${chrome.id}: glyph $index")
+                assertEquals(glyphs[index], Touch.pillIconOf(target.id))
+                assertEquals("window:clip:glyph:${glyphs[index].name}", target.id)
             }
-            assertNull(chrome.pillHit(w, w.centerX, w.bottom + 200f), "${chrome.id}: far below the pill is nothing")
+            assertNull(
+                Touch.hit(scene, w.centerX, w.bottom + 200f, minRef),
+                "${chrome.id}: far below the pill is nothing"
+            )
         }
     }
 
@@ -175,23 +181,21 @@ class DesktopTest {
     }
 
     @Test
-    fun tappingAWindowResolvesToThePartItHits() {
+    fun aTapOnAWindowResolvesToOneNamedTarget() {
+        // One hit test for the whole app: the same Touch map the overlay uses, so this asserts the
+        // exact target id a tap would log.
         val w = window("browser")
-        val desktop = Desktop(listOf(w.copy(z = 1)))
-        val drag = WindowPainter.resolve(desktop, LightBarChrome, w.centerX, w.top + 6f)
-        assertNotNull(drag)
-        assertEquals(WindowPart.DRAG, drag.part)
-        val close = WindowPainter.resolve(desktop, LightBarChrome, LightBarChrome.closeRect(w).centerX, LightBarChrome.closeRect(w).centerY)
-        assertNotNull(close)
-        assertEquals(WindowPart.CLOSE, close.part)
-        val body = WindowPainter.resolve(desktop, LightBarChrome, w.centerX, w.centerY)
-        assertNotNull(body)
-        assertEquals(WindowPart.BODY, body.part)
+        val minRef = Touch.minTargetRef(576f)
+        val light = Scene(desktop = Desktop(listOf(w.copy(z = 1))), chrome = LightBarChrome)
+        val dark = Scene(desktop = Desktop(listOf(w.copy(z = 1))), chrome = DarkPillChrome)
+        fun targetAt(scene: Scene, x: Float, y: Float) = Touch.hit(scene, x, y, minRef)?.id
+
+        assertEquals("window:browser:drag", targetAt(light, w.centerX, w.top + 6f), "the title bar drags")
+        val close = LightBarChrome.closeRect(w)
+        assertEquals("window:browser:close", targetAt(light, close.centerX, close.centerY), "the close button closes")
+        assertEquals("window:browser:content", targetAt(light, w.centerX, w.centerY), "the content slot holds the page")
         val (gx, gy) = DarkPillChrome.pillGlyphCenter(w, 0)
-        val glyph = WindowPainter.resolve(desktop, DarkPillChrome, gx, gy)
-        assertNotNull(glyph)
-        assertEquals(WindowPart.PILL_GLYPH, glyph.part)
-        assertEquals(PillIcon.BACK, glyph.glyph)
+        assertEquals("window:browser:glyph:BACK", targetAt(dark, gx, gy), "a glyph is named by the glyph")
     }
 
     @Test
@@ -199,11 +203,12 @@ class DesktopTest {
         // The back window sits up and to the left, so part of it shows beside the front one.
         val back = window("back", z = 1, centerX = 180f, centerY = 300f)
         val front = window("front", z = 2)
-        val desktop = Desktop(listOf(back, front))
-        val hit = WindowPainter.hit(desktop, LightBarChrome, front.centerX, front.centerY)
-        assertEquals("front", hit?.id)
-        val outsideFront = WindowPainter.hit(desktop, LightBarChrome, back.left + 6f, back.top + 60f)
-        assertEquals("back", outsideFront?.id, "a tap on the part of the back window that shows reaches it")
+        val scene = Scene(desktop = Desktop(listOf(back, front)), chrome = LightBarChrome)
+        val minRef = Touch.minTargetRef(576f)
+        val frontHit = assertNotNull(Touch.hit(scene, front.centerX, front.centerY, minRef))
+        assertEquals("front", Touch.windowIdOf(frontHit.id))
+        val backHit = assertNotNull(Touch.hit(scene, back.left + 6f, back.top + 60f, minRef))
+        assertEquals("back", Touch.windowIdOf(backHit.id), "a tap on the part of the back window that shows reaches it")
     }
 
     @Test

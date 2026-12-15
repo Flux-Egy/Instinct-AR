@@ -3,6 +3,27 @@ package ar.instinct.core
 import kotlin.math.max
 
 /**
+ * A window's flat rectangle and how far it is turned towards the viewer.
+ *
+ * A turned window covers a quad on the glass, not a rectangle, so its targets are stored in window
+ * space and a tap is projected back into that space before it is tested. [Projection] owns that
+ * maths; nothing here re-derives it.
+ */
+data class WindowSpace(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+    val height: Float,
+    val tiltDeg: Float
+) {
+    fun toWindow(x: Float, y: Float): FloatArray =
+        Projection.toWindow(left, top, width, height, tiltDeg, x, y)
+
+    fun toScreen(u: Float, v: Float): FloatArray =
+        Projection.toScreen(left, top, width, height, tiltDeg, u, v)
+}
+
+/**
  * Where a finger can land, in reference-frame pixels.
  *
  * The interface is drawn in a 576 x 1024 frame and was sized for gaze and hand tracking, so several
@@ -23,7 +44,17 @@ data class TouchTarget(
     val paintTop: Float,
     val paintRight: Float,
     val paintBottom: Float,
-    val priority: Int
+    val priority: Int,
+    /**
+     * Which surface owns the point when two targets overlap. A window's z-order is its layer, so a
+     * tap inside a window that is in front never lands on the window behind it.
+     */
+    val layer: Int = 0,
+    /**
+     * Set on a window target: the hit box is then in window space and the tap is projected back into
+     * it first, so a turned window is hit where it is drawn rather than where its flat rectangle was.
+     */
+    val space: WindowSpace? = null
 ) {
     enum class Kind {
         TILE,
@@ -37,7 +68,13 @@ data class TouchTarget(
         PANEL_CORNER,
         PANEL_HANDLE,
         PANEL_MEDIA_BAR,
-        PANEL_BODY
+        PANEL_BODY,
+        WINDOW_GLYPH,
+        WINDOW_CLOSE,
+        WINDOW_DRAG,
+        WINDOW_CONTENT,
+        WINDOW_BODY,
+        TASKBAR_SLOT
     }
 
     val hitWidth: Float get() = hitRight - hitLeft
@@ -49,10 +86,20 @@ data class TouchTarget(
 
     /** A segment is one glyph inside a pill: its width stays the glyph's cell, only its band grows. */
     val isSegment: Boolean
-        get() = kind == Kind.PANEL_PILL_GLYPH || kind == Kind.TOP_GLYPH
+        get() = kind == Kind.PANEL_PILL_GLYPH || kind == Kind.TOP_GLYPH || kind == Kind.WINDOW_GLYPH
 
-    fun contains(x: Float, y: Float): Boolean =
-        x >= hitLeft && x <= hitRight && y >= hitTop && y <= hitBottom
+    val isWindow: Boolean
+        get() = kind == Kind.WINDOW_GLYPH || kind == Kind.WINDOW_CLOSE || kind == Kind.WINDOW_DRAG ||
+            kind == Kind.WINDOW_CONTENT || kind == Kind.WINDOW_BODY
+
+    fun contains(x: Float, y: Float): Boolean {
+        val projected = space
+        if (projected == null) {
+            return x >= hitLeft && x <= hitRight && y >= hitTop && y <= hitBottom
+        }
+        val point = projected.toWindow(x, y)
+        return point[0] >= hitLeft && point[0] <= hitRight && point[1] >= hitTop && point[1] <= hitBottom
+    }
 
     fun distanceSquared(x: Float, y: Float): Float {
         val dx = x - paintCx
@@ -67,6 +114,8 @@ object Touch {
     const val MIN_TARGET_DP = 48f
 
     const val PRIORITY_SEGMENT = 100
+    const val PRIORITY_CLOSE = 96
+    const val PRIORITY_CONTENT = 20
     const val PRIORITY_MEDIA_BAR = 95
     const val PRIORITY_CORNER = 90
     const val PRIORITY_HANDLE = 85
@@ -89,14 +138,38 @@ object Touch {
     fun panelIdOf(id: String): String? =
         if (id.startsWith("panel:")) id.removePrefix("panel:").substringBeforeLast(':') else null
 
-    /** The glyph a panel pill target stands for. */
+    /** The window a window target belongs to, or null for a launcher or panel target. */
+    fun windowIdOf(id: String): String? =
+        if (id.startsWith("window:")) id.removePrefix("window:").substringBeforeLast(':') else null
+
+    /** The glyph a pill target stands for, on a window's pill or on a panel's. */
     fun pillIconOf(id: String): PillIcon? {
-        if (!id.startsWith("panel:")) return null
+        if (!id.startsWith("panel:") && !id.startsWith("window:")) return null
         val name = id.substringAfterLast(':')
         return PillIcon.values().firstOrNull { it.name == name }
     }
 
-    fun targets(scene: Scene, minRef: Float): List<TouchTarget> {
+    /**
+     * Every target in the scene, in the order a finger should find them.
+     *
+     * [taskbar] is the strip a taskbar occupies, when one exists: it is where a minimised window is
+     * brought back. Nothing draws a taskbar yet, so the app passes null and the slots do not exist.
+     */
+    /**
+     * How far a window stands turned towards the viewer, in degrees.
+     *
+     * feat/room owns the turn and its branch gives a window the field for it; until that lands every
+     * window stands flat, and a flat window is the plain rectangle in [Projection]. When the field
+     * arrives this is the one line that changes, and every window target follows it.
+     */
+    private fun defaultTilt(window: Window): Float = 0f
+
+    fun targets(
+        scene: Scene,
+        minRef: Float,
+        taskbar: Frame2? = null,
+        tiltOf: (Window) -> Float = ::defaultTilt
+    ): List<TouchTarget> {
         val out = ArrayList<TouchTarget>(40)
         if (scene.envMenu) {
             // The menu owns the frame while it is open: a slot picks, anything else closes it.
@@ -124,8 +197,15 @@ object Touch {
         }
         val launcher = scene.launcher
         val launcherOpen = (launcher?.alpha ?: 0f) > 0.5f
-        // A panel is not drawn while the launcher is open, so it must not be touchable either.
-        if (!launcherOpen) addPanels(scene, minRef, out)
+        // Whatever is not drawn must not be touchable: the painter draws either the windows or the
+        // older panels, never both, and nothing under an open launcher.
+        if (!launcherOpen) {
+            if (scene.desktop != null) {
+                addWindows(scene, minRef, out, taskbar, tiltOf)
+            } else {
+                addPanels(scene, minRef, out)
+            }
+        }
         if (launcher != null) {
             if (launcherOpen) addLauncher(launcher, minRef, out)
             // The palm button stays lit and tappable while the launcher is closed: it is the only way back.
@@ -141,16 +221,25 @@ object Touch {
         return out
     }
 
-    fun hit(scene: Scene, x: Float, y: Float, minRef: Float): TouchTarget? {
+    fun hit(
+        scene: Scene,
+        x: Float,
+        y: Float,
+        minRef: Float,
+        taskbar: Frame2? = null,
+        tiltOf: (Window) -> Float = ::defaultTilt
+    ): TouchTarget? {
         var best: TouchTarget? = null
         var bestDistance = Float.MAX_VALUE
-        for (target in targets(scene, minRef)) {
+        for (target in targets(scene, minRef, taskbar, tiltOf)) {
             if (!target.contains(x, y)) continue
             val current = best
             val distance = target.distanceSquared(x, y)
-            if (current == null || target.priority > current.priority ||
-                (target.priority == current.priority && distance < bestDistance)
-            ) {
+            val wins = current == null ||
+                target.layer > current.layer ||
+                (target.layer == current.layer && target.priority > current.priority) ||
+                (target.layer == current.layer && target.priority == current.priority && distance < bestDistance)
+            if (wins) {
                 best = target
                 bestDistance = distance
             }
@@ -274,6 +363,106 @@ object Touch {
     }
 
     /**
+     * The windows on the desktop, back to front. Every rectangle comes from the chrome style that
+     * draws the window, so a tap and a paint cannot disagree: the drag strip is the title bar in one
+     * style and the handle band inside the bottom edge in the other, and this code never cares which.
+     */
+    private fun addWindows(
+        scene: Scene,
+        minRef: Float,
+        out: MutableList<TouchTarget>,
+        taskbar: Frame2?,
+        tiltOf: (Window) -> Float
+    ) {
+        val desktop = scene.desktop ?: return
+        val chrome = scene.chrome
+        for (window in desktop.visible()) {
+            val layer = window.z
+            val space = WindowSpace(window.left, window.top, window.width, window.height, tiltOf(window))
+            fun add(
+                id: String,
+                kind: TouchTarget.Kind,
+                rect: Frame2,
+                priority: Int,
+                segment: Boolean = false
+            ) {
+                // Every rectangle is taken from the chrome style and moved into window space, so the
+                // one projection covers the whole window and no target re-derives a pitch or a slot.
+                val u = rect.centerX - window.left
+                val v = rect.centerY - window.top
+                val centre = space.toScreen(u, v)
+                out.add(
+                    TouchTarget(
+                        id = id,
+                        kind = kind,
+                        hitLeft = u - rect.width / 2f,
+                        hitTop = v - rect.height / 2f,
+                        hitRight = u + rect.width / 2f,
+                        hitBottom = v + rect.height / 2f,
+                        paintLeft = centre[0] - rect.width / 2f,
+                        paintTop = centre[1] - rect.height / 2f,
+                        paintRight = centre[0] + rect.width / 2f,
+                        paintBottom = centre[1] + rect.height / 2f,
+                        priority = priority,
+                        layer = layer,
+                        space = space
+                    ).paddedTo(minRef, segment)
+                )
+            }
+            chrome.pillGlyphs(window).forEachIndexed { index, icon ->
+                val (gx, gy) = chrome.pillGlyphCenter(window, index)
+                val halfW = ChromeTokens.PILL_PITCH / 2f
+                add(
+                    "window:${window.id}:glyph:${icon.name}", TouchTarget.Kind.WINDOW_GLYPH,
+                    Frame2(gx - halfW, gy - ChromeTokens.PILL_H / 2f, gx + halfW, gy + ChromeTokens.PILL_H / 2f),
+                    PRIORITY_SEGMENT, segment = true
+                )
+            }
+            // The light chrome draws its close button 24 units across, under the floor: the box grows
+            // around it and the drawing stays the size the reference shows.
+            add("window:${window.id}:close", TouchTarget.Kind.WINDOW_CLOSE, chrome.closeRect(window), PRIORITY_CLOSE)
+            add("window:${window.id}:drag", TouchTarget.Kind.WINDOW_DRAG, chrome.dragRect(window), PRIORITY_HANDLE)
+            add("window:${window.id}:content", TouchTarget.Kind.WINDOW_CONTENT, chrome.contentRect(window), PRIORITY_CONTENT)
+            add("window:${window.id}:body", TouchTarget.Kind.WINDOW_BODY, window.frame, PRIORITY_BODY)
+        }
+        val minimised = desktop.minimized()
+        if (taskbar != null && minimised.isNotEmpty()) {
+            // One slot per minimised window, tiled from the leading edge of the strip. A taskbar is the
+            // one thing the theme does not describe yet, so the strip is an argument, not a number
+            // invented here.
+            minimised.forEachIndexed { index, window ->
+                val slotW = max(minRef, taskbar.height)
+                val left = taskbar.left + index * slotW
+                out.add(
+                    box(
+                        "taskbar:${window.id}", TouchTarget.Kind.TASKBAR_SLOT,
+                        left + slotW / 2f, taskbar.centerY, slotW / 2f, taskbar.height / 2f,
+                        minRef, PRIORITY_CONTROL, segment = true, layer = 1
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Grows a window target's box in window space until it is the minimum touch size. A segment of a
+     * pill keeps its own width and only its band grows, so its neighbour keeps its half.
+     */
+    private fun TouchTarget.paddedTo(minRef: Float, segment: Boolean): TouchTarget {
+        val half = minRef / 2f
+        val cx = (hitLeft + hitRight) / 2f
+        val cy = (hitTop + hitBottom) / 2f
+        val halfW = if (segment) (hitRight - hitLeft) / 2f else max((hitRight - hitLeft) / 2f, half)
+        val halfH = max((hitBottom - hitTop) / 2f, half)
+        return copy(
+            hitLeft = cx - halfW,
+            hitTop = cy - halfH,
+            hitRight = cx + halfW,
+            hitBottom = cy + halfH
+        )
+    }
+
+    /**
      * One target. The hit box is the painted box grown to the minimum touch size unless the control
      * is a segment of a pill, in which case only its band grows so its neighbour keeps its half.
      */
@@ -290,7 +479,8 @@ object Touch {
         hitCx: Float = cx,
         hitCy: Float = cy,
         hitHalfW: Float = paintHalfW,
-        hitHalfH: Float = paintHalfH
+        hitHalfH: Float = paintHalfH,
+        layer: Int = 0
     ): TouchTarget {
         val halfW = if (segment) hitHalfW else max(hitHalfW, minRef / 2f)
         val halfH = max(hitHalfH, minRef / 2f)
@@ -305,7 +495,8 @@ object Touch {
             paintTop = cy - paintHalfH,
             paintRight = cx + paintHalfW,
             paintBottom = cy + paintHalfH,
-            priority = priority
+            priority = priority,
+            layer = layer
         )
     }
 }

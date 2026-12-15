@@ -137,25 +137,6 @@ interface WindowChrome {
         }
     }
 
-    /** The pill glyph a tap at (x, y) lands on, or null. Used by the app's touch handler. */
-    fun pillHit(w: Window, x: Float, y: Float): Int? {
-        val rect = pillRect(w)
-        if (!rect.contains(x, y, pad = 8f)) return null
-        val glyphs = pillGlyphs(w)
-        var best = -1
-        var bestDistance = Float.MAX_VALUE
-        for (i in glyphs.indices) {
-            val (gx, gy) = pillGlyphCenter(w, i)
-            val dx = x - gx
-            val dy = y - gy
-            val distance = kotlin.math.sqrt(dx * dx + dy * dy)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                best = i
-            }
-        }
-        return if (bestDistance <= ChromeTokens.PILL_HIT) best else null
-    }
 }
 
 /** Shared slot maths: a strip at the top and a control bar at the bottom, carved out of the window. */

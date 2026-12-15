@@ -213,4 +213,180 @@ class TouchTargetTest {
             }
         }
     }
+
+    // ---------------------------------------------------------------- windows
+
+    private val windowScenes = listOf(Fixtures.desktop, Fixtures.desktopTwo, Fixtures.desktopLight)
+
+    @Test
+    fun everyWindowControlIsAtLeast48DpTallAndWide() {
+        for (widthDp in listOf(ciWidthDp, phoneWidthDp)) {
+            val minRef = Touch.minTargetRef(widthDp)
+            for (scene in windowScenes) {
+                for (target in Touch.targets(scene, minRef)) {
+                    if (!target.isWindow) continue
+                    assertTrue(
+                        target.hitHeight >= minRef - 0.01f,
+                        "${target.id} is ${target.hitHeight} tall on a ${widthDp}dp frame"
+                    )
+                    if (!target.isSegment) {
+                        assertTrue(
+                            target.hitWidth >= minRef - 0.01f,
+                            "${target.id} is ${target.hitWidth} wide on a ${widthDp}dp frame"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theCloseButtonAnswersOutsideItsPaintedCircle() {
+        val scene = Fixtures.desktopLight
+        val window = assertNotNull(scene.desktop?.focused())
+        val close = scene.chrome.closeRect(window)
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        // The light chrome draws a 24 unit button; the box around it is 48 dp, so a finger 20 px off
+        // the painted circle still closes the window.
+        assertEquals(
+            "window:${window.id}:close",
+            assertNotNull(Touch.hit(scene, close.centerX + 20f, close.centerY, minRef)).id
+        )
+        assertEquals(
+            "window:${window.id}:close",
+            assertNotNull(Touch.hit(scene, close.centerX, close.centerY + 20f, minRef)).id
+        )
+    }
+
+    @Test
+    fun aWindowDragsFromAnywhereOnItsTitleBar() {
+        val scene = Fixtures.desktopLight
+        val window = assertNotNull(scene.desktop?.focused())
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        assertEquals(
+            "window:${window.id}:drag",
+            assertNotNull(Touch.hit(scene, window.left + 30f, window.top + 4f, minRef)).id,
+            "the leading end of the title bar drags"
+        )
+        assertEquals(
+            "window:${window.id}:drag",
+            assertNotNull(Touch.hit(scene, window.right - 200f, window.top + ChromeTokens.TITLE_H - 2f, minRef)).id,
+            "so does the trailing end, short of the window buttons"
+        )
+    }
+
+    @Test
+    fun aDarkChromeWindowDragsFromItsGripBand() {
+        val scene = Fixtures.desktop
+        val window = assertNotNull(scene.desktop?.focused())
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        // A window target's box is measured in window space, so the check is behavioural: the band
+        // has to reach past the bottom edge, where a finger is, and up into the strip above it.
+        assertEquals(
+            "window:${window.id}:drag",
+            assertNotNull(Touch.hit(scene, window.centerX, window.bottom + 18f, minRef)).id,
+            "the band reaches past the bottom edge"
+        )
+        assertEquals(
+            "window:${window.id}:drag",
+            assertNotNull(Touch.hit(scene, window.centerX, window.bottom - 12f, minRef)).id,
+            "and up into the strip inside the edge"
+        )
+    }
+
+    @Test
+    fun aTapInsideTheFrontWindowNeverReachesTheOneBehind() {
+        val scene = Fixtures.desktopTwo
+        val desktop = assertNotNull(scene.desktop)
+        val front = assertNotNull(desktop.focused())
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        assertEquals(front.id, Touch.windowIdOf(assertNotNull(Touch.hit(scene, front.centerX, front.centerY, minRef)).id))
+        // The back window's own body still answers where it shows.
+        val back = desktop.visible().first { it.id != front.id }
+        val shown = Touch.hit(scene, back.left + 4f, back.centerY, minRef)
+        assertEquals(back.id, Touch.windowIdOf(assertNotNull(shown).id))
+    }
+
+    @Test
+    fun aTaskbarSlotBringsBackEachMinimisedWindow() {
+        val scene = Fixtures.desktopTwo
+        val desktop = assertNotNull(scene.desktop)
+        val minimised = desktop.minimize(desktop.visible().first().id)
+        val hidden = minimised.minimized().first()
+        val withMinimised = scene.copy(desktop = minimised)
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        // Nothing draws a taskbar yet, so with no strip there is no slot.
+        assertTrue(Touch.targets(withMinimised, minRef).none { it.kind == TouchTarget.Kind.TASKBAR_SLOT })
+        val strip = Frame2(0f, Spec.REF_H - 60f, Spec.REF_W, Spec.REF_H)
+        val slots = Touch.targets(withMinimised, minRef, strip).filter { it.kind == TouchTarget.Kind.TASKBAR_SLOT }
+        assertEquals(1, slots.size)
+        assertEquals("taskbar:${hidden.id}", slots.first().id)
+        assertEquals(
+            "taskbar:${hidden.id}",
+            assertNotNull(Touch.hit(withMinimised, slots.first().paintCx, slots.first().paintCy, minRef, strip)).id
+        )
+    }
+
+    @Test
+    fun aWindowIsNotTouchableWhileTheLauncherIsOpen() {
+        val scene = Fixtures.desktop.copy(launcher = Fixtures.launcher.launcher)
+        assertTrue(Touch.targets(scene, Touch.minTargetRef(ciWidthDp)).none { it.isWindow })
+    }
+
+    @Test
+    fun aGlyphIsNamedByTheGlyphNotItsPosition() {
+        val scene = Fixtures.desktop
+        val window = assertNotNull(scene.desktop?.focused())
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        val glyphs = scene.chrome.pillGlyphs(window)
+        glyphs.forEachIndexed { index, icon ->
+            val (gx, gy) = scene.chrome.pillGlyphCenter(window, index)
+            val target = assertNotNull(Touch.hit(scene, gx, gy, minRef))
+            assertEquals("window:${window.id}:glyph:${icon.name}", target.id)
+            assertEquals(icon, Touch.pillIconOf(target.id))
+        }
+    }
+
+    @Test
+    fun aTurnedWindowIsHitWhereItIsDrawnNotWhereItsFlatRectangleWas() {
+        val window = Fixtures.browserWindow()
+        val tilt = 26f
+        val scene = Scene(desktop = Desktop(listOf(window)), chrome = DarkPillChrome)
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        fun hitAt(x: Float, y: Float, deg: Float) = Touch.hit(scene, x, y, minRef, tiltOf = { deg })
+
+        // The centre of a window is the fixed point of the turn, so it hits at any angle.
+        assertEquals("window:browser:content", assertNotNull(hitAt(window.centerX, window.centerY, tilt)).id)
+        // The pill travels with the window: its glyph is hit at the glyph's own centre.
+        val (gx, gy) = DarkPillChrome.pillGlyphCenter(window, 0)
+        assertEquals("window:browser:glyph:BACK", assertNotNull(hitAt(gx, gy, tilt)).id)
+        // A point just inside the flat rectangle's far edge is off the turned window, and the same
+        // point does hit when the window stands flat. This is the whole reason the tap is projected.
+        val farX = window.left + 2f
+        val inWindowSpace = Projection.toWindow(
+            window.left, window.top, window.width, window.height, tilt, farX, window.top + 40f
+        )
+        assertTrue(inWindowSpace[0] < 0f, "the flat edge is outside the turned window")
+        assertNull(hitAt(farX, window.top + 40f, tilt))
+        assertNotNull(hitAt(farX, window.top + 40f, 0f))
+    }
+
+    @Test
+    fun theExactPointsTheCaptureScriptTapsLandOnTheTargetTheyName() {
+        // The emulator steps in scripts/capture-scenes.sh tap these exact points, on the same window
+        // the capture scenes open: the wide window, 500 x 285 at (288, 600). Holding them here means a
+        // failed capture step is about the device, not about the geometry going stale.
+        val minRef = Touch.minTargetRef(576f)
+        val dark = Scene(desktop = Desktop(listOf(Fixtures.browserWindow())), chrome = DarkPillChrome)
+        // 23 px under the EXPAND glyph's centre: outside the paint, inside the 48 dp box.
+        assertEquals("window:browser:glyph:EXPAND", assertNotNull(Touch.hit(dark, 304f, 454f, minRef)).id)
+        // 21 px under the painted grip: outside the old tolerance, inside the band.
+        assertEquals("window:browser:drag", assertNotNull(Touch.hit(dark, 300f, 755f, minRef)).id)
+
+        val light = Scene(desktop = Desktop(listOf(Fixtures.browserWindow())), chrome = LightBarChrome)
+        // The close button's centre, and a point on the title bar clear of the window buttons.
+        assertEquals("window:browser:close", assertNotNull(Touch.hit(light, 520f, 472f, minRef)).id)
+        assertEquals("window:browser:drag", assertNotNull(Touch.hit(light, 200f, 462f, minRef)).id)
+    }
+
 }

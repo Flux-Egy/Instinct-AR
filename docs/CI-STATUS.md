@@ -89,35 +89,49 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 
 ## Update: touch, for a phone held in the hand
 
-The interface was drawn for gaze and hand tracking, so its controls were thinner than a fingertip: an
-action pill is 30 reference pixels tall, which is 21 dp on a 411 dp phone. Nothing painted changed.
-Every control now gets a hit box grown around the pixels it is drawn on until it is at least 48 dp
-across, and the box that wins a touch is the highest-priority one, then the one nearest the finger
-(`core/src/main/kotlin/ar/instinct/core/Touch.kt`, held by `TouchTargetTest`).
+The interface was drawn for gaze and hand tracking, so its controls are thinner than a fingertip: an
+action pill is 30 reference pixels tall, which is 21 dp on a 411 dp phone, and a window's close button
+is 24 units across. Nothing painted changed. Every control now gets a hit box grown around the pixels
+it is drawn on until it is at least 48 dp across
+(`core/src/main/kotlin/ar/instinct/core/Touch.kt`).
 
-- The touch layer is one map of targets built from the scene, so the overlay, the activity and the
-  unit tests all agree on where a control is. `TouchTargetTest` checks that every control is 48 dp
-  tall and wide (segments of a pill keep their own cell but get the full band), that no two controls
-  of equal rank overlap, that the glyph nearest the finger wins inside a pill, and that the drawn-only
-  top-pill glyph has no invisible box that could steal a neighbouring tap.
+- `Touch` is the app's only hit test. `OverlayView` asks it what a touch landed on, and the window
+  layer keeps no second one: `WindowPainter` paints and nothing else, and `WindowChrome.pillHit` is
+  gone. Every window rectangle comes from the chrome style, so the glyph a finger lands on and the
+  glyph that was drawn there cannot disagree: the drag strip is `dragRect` (the title bar in one
+  style, the handle band inside the bottom edge in the other), the close control is `closeRect`, the
+  pill glyph centres are `pillGlyphCenter`, and the content slot is `contentRect`.
+- A turned window is hit where it is drawn. `feat/room`'s `Projection` owns that maths: a window
+  target's box is stored in window space and a tap is projected back into it, so nothing here
+  re-derives a perspective. A flat window is the plain rectangle, exactly as before. The tilt comes
+  from one function in `Touch`; when the room branch gives a window the field for it, that is the one
+  line that changes.
+- A tap resolves to exactly one named target and the log says which:
+  `target=window:win-browser:glyph:EXPAND`, `target=window:win-browser:drag`, `target=window:win-browser:close`,
+  `target=palm`. Window targets carry the window's z-order, so a tap inside a window in front never
+  reaches the one behind it.
 - A press is acknowledged on touch down: the control under the finger is washed white and the phone
   gives a short tick. A finger that travels more than 24 px stops being a press, so a scroll never
   fires a button.
-- The grip and the corner bracket were mostly underneath the page, which swallowed them. The activity
-  now hands a touch that lands on panel chrome straight to the overlay before any content view can
-  take it, so a panel drags and resizes from the whole 48 dp band instead of the few pixels the page
-  did not cover.
-- A drag moves the panel it started on. It used to grab whichever panel happened to be focused.
-- The grip lights up while it is held. A scrub of the media bar no longer counts as a geometry change,
-  so dragging the bar cannot save the panel's rectangle as if it had been moved.
+- Chrome that a content view would swallow is routed to the overlay first, so a panel drags from its
+  whole grip strip instead of the few pixels the page did not cover.
+- `TouchTargetTest` holds the floor: every control is 48 dp tall and wide (segments of a pill keep
+  their own cell but get the full band), no two controls of equal rank overlap, the nearest glyph wins
+  inside a pill, the drawn-only top-pill glyph has no invisible box, a taskbar slot exists for each
+  minimised window when a taskbar strip is supplied, and the exact points this script taps are held
+  in a test so a failed step is about the device rather than about stale coordinates.
+- A drag moves the window or panel it started on, not whichever one happened to be focused, and it
+  starts from the scene rather than the drawn scene so a head turn cannot be mistaken for a drag.
 
 | Path | How it is exercised | Evidence in the artifact |
 | --- | --- | --- |
 | A press is shown before the finger lifts | hold the palm button down, capture while held | `press-feedback.png`, `logs/press-feedback.txt` |
-| A control answers at the edge of its 48 dp box | tap 23 px under the فتح لوحة pill's centre | `target-open-panel-edge.png`, `logs/target-pill-edge.txt` |
-| A panel drags from its whole grip band | start the drag 23 px under the painted grip | `grip-dragged.png`, `logs/touch-grip.txt` |
-| A panel resizes from a corner grip under the page | start the drag inside the page's rectangle | `corner-resized.png`, `logs/touch-corner.txt` |
-| A page scrolls inside its panel, the panel does not move | swipe in the middle of the page | `scroll-after.png`, `logs/page-scroll.txt`, `logs/scroll-rect-*.txt` |
+| A window control answers at the edge of its 48 dp box | tap 23 px under the EXPAND glyph's centre | `target-window-glyph-edge.png`, `logs/target-glyph-edge.txt` |
+| A window drags from its whole grip band | start the drag 21 px under the painted grip | `grip-dragged.png`, `logs/touch-grip.txt` |
+| A window drags by its title bar | start the drag on the title bar, off its middle | `titlebar-dragged.png`, `logs/touch-titlebar.txt` |
+| The close button closes the window | tap the title bar's close button | `close-after.png`, `logs/window-close.txt` |
+| A page scrolls inside its window, the window does not move | swipe in the middle of the page | `scroll-after.png`, `logs/page-scroll.txt`, `logs/scroll-rect-*.txt` |
+| The older panel path still resizes from its corner | drag the panel's corner bracket | `corner-resized.png`, `logs/touch-corner.txt` |
 
 Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
 passthrough on a real phone. See `docs/LIMITS.md`.

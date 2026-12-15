@@ -2,6 +2,7 @@ package ar.instinct.ar
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -10,6 +11,7 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -136,7 +138,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         addedApps = AddedApps(this)
         arrangement = ArrangementStore(this)
 
-        val root = FrameLayout(this)
+        val root = TouchRoot(this)
         previewView = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -158,6 +160,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onWindowAction = { window, icon -> handleWindowAction(window, icon) }
             this.onWindowClose = { window -> closeWindow(window) }
+            this.onTaskbarRestore = { window -> restoreWindow(window) }
             this.onExitRequested = { finish() }
             this.onPanelScrub = { _, fraction ->
                 Log.i(TAG, "scrub to ${(fraction * 100).toInt()}%")
@@ -226,6 +229,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         // Capture aid: the window system with real content inside it, in each chrome style.
+        if (sceneName == "windowscroll") {
+            // Capture aid: a page taller than its window, so CI can prove the page scrolls inside the
+            // window and the window itself does not move.
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post { openWindow(WindowKind.WEB, url = "file:///android_asset/pages/scroll.html") }
+        }
+        if (sceneName == "windowlight") {
+            // Capture aid: one light window at its default rectangle, so the title bar and the close
+            // button are at coordinates a capture can name exactly.
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher.copy(chrome = LightBarChrome)
+            overlay.post { openWindow(WindowKind.WEB, url = "https://example.com") }
+        }
         if (sceneName == "windows") {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
@@ -521,6 +538,31 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         dialog.show()
     }
 
+    /**
+     * Sends a touch that lands on chrome straight to the overlay. A real content view sits above the
+     * painter inside a window or a panel, so without this it would take the grip strip the drag needs
+     * and a window could only be moved from the few pixels the page did not cover.
+     */
+    private inner class TouchRoot(context: Context) : FrameLayout(context) {
+        private var toOverlay = false
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                toOverlay = this@MainActivity.overlay.chromeTargetAt(event.x, event.y) != null
+            }
+            if (toOverlay) {
+                val handled = this@MainActivity.overlay.dispatchTouchEvent(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    toOverlay = false
+                }
+                return handled
+            }
+            return super.dispatchTouchEvent(event)
+        }
+    }
+
     // ---------------------------------------------------------------- windows
 
     /**
@@ -631,6 +673,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     /** Runs a glyph from a window's floating pill. */
+    /** Brings a minimised window back, wherever the tap came from. */
+    private fun restoreWindow(window: Window) {
+        val desktop = overlay.scene.desktop ?: return
+        Log.i(TAG, "window restore ${window.id}")
+        overlay.scene = overlay.scene.copy(desktop = desktop.restore(window.id))
+        syncPanelContent()
+    }
+
     private fun handleWindowAction(window: Window, icon: PillIcon) {
         Log.i(TAG, "window action $icon on ${window.id}")
         when (icon) {
