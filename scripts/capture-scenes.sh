@@ -503,9 +503,9 @@ sleep 8
 adb exec-out screencap -p > screenshots/taskbar.png || true
 # Three windows, two of the same kind and one of another. The strip carries a glyph per window and no
 # labels, so the two identical glyphs are told apart by the plated slot and by which window a tap raises.
-# The strip is 84 tall at the bottom of the frame with 72 pitch slots centred, so the first slot's centre
-# is (216, 982), and that slot belongs to the browser, which is behind the others.
-adb shell input tap 216 982 || true
+# The strip is 72 tall at the bottom of the frame with 72 pitch slots centred, so the first slot's centre
+# is (216, 988), and that slot belongs to the browser, which is behind the others.
+adb shell input tap 216 988 || true
 sleep 2
 adb exec-out screencap -p > screenshots/taskbar-raised.png || true
 adb logcat -d -s InstinctTouch | grep -E "target=taskbar|taskbar raise|window raise" > logs/taskbar.txt 2>&1 || true

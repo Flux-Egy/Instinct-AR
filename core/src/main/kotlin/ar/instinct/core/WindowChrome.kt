@@ -64,15 +64,16 @@ object ChromeTokens {
     /**
      * The taskbar strip along the bottom of the room.
      *
-     * 84 is the 60 px slot plus 12 px above and below, and the pitch is the same 72 the environment
+     * 72 is the 48 px slot plus 12 px above and below, and the pitch is the same 72 the environment
      * menu already uses, so seven slots sit across the frame. The painted slot is narrower than its
      * pitch, which leaves the gap that makes two slots read as two. A slot holds a kind glyph and no
-     * text: every label size that fits a slot put ١ at a size where it reads as a stem.
+     * text: every label size that fits a slot put ١ at a size where it reads as a stem, so the strip
+     * carries no label and the band is only as tall as the glyph needs.
      */
-    const val TASKBAR_H = 84f
+    const val TASKBAR_H = 72f
     const val TASKBAR_PITCH = 72f
     const val TASKBAR_SLOT_W = 64f
-    const val TASKBAR_SLOT_H = 60f
+    const val TASKBAR_SLOT_H = 48f
     const val TASKBAR_GLYPH = 20f
 
 }
