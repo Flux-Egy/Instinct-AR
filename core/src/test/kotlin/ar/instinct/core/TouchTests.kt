@@ -482,10 +482,16 @@ class TouchTargetTest {
         val desktop = Desktop(listOf(first, second))
         val slots = Taskbar.slots(desktop)
         assertEquals(2, slots.size)
-        assertEquals(listOf(1, 2), slots.map { it.index }, "every slot is numbered in strip order")
+        assertEquals(listOf(1, 2), slots.map { it.index }, "slots keep their place in the strip")
         assertEquals(first.kind, second.kind, "the glyph alone cannot tell these two apart")
-        assertEquals("١", Taskbar.numerals(slots[0].index))
-        assertEquals("٢", Taskbar.numerals(slots[1].index))
+        assertEquals(listOf("١", "٢"), slots.map { it.badge }, "each carries its place as a numeral")
+        // A kind that appears once carries no numeral: its glyph already says what it is.
+        val lone = Taskbar.slots(Desktop(listOf(Fixtures.videoWindow())))
+        assertEquals(1, lone.size)
+        assertNull(lone[0].badge, "a lone window needs no number")
+        // And in a strip of three, only the duplicated pair is numbered, by its place.
+        val mixed = Taskbar.slots(Desktop(listOf(first, second, Fixtures.videoWindow(z = 3))))
+        assertEquals(listOf("١", "٢", null), mixed.map { it.badge })
         // The one in front is the one the strip marks as focused.
         assertTrue(slots[1].focused)
         assertTrue(!slots[0].focused)

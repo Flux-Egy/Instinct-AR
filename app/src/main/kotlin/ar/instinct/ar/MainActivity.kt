@@ -272,9 +272,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
             overlay.post {
-                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                // Two windows of the same kind first, so the strip has to number them, then a window of
+                // a kind that appears once, which must carry no number at all.
                 openWindow(WindowKind.WEB, url = "https://example.com")
                 openWindow(WindowKind.WEB, appId = "short", url = "https://example.com")
+                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
             }
         }
 

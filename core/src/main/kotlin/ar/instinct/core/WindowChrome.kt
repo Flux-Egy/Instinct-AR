@@ -64,15 +64,23 @@ object ChromeTokens {
     /**
      * The taskbar strip along the bottom of the room.
      *
-     * 72 is the 48 px fingertip floor at the reference width plus 12 px above and below, and the pitch
-     * is the same 72 the environment menu already uses, so seven slots sit across the frame. The
-     * painted slot is narrower than its pitch, which leaves the gap that makes two slots read as two.
+     * 84 is the 60 px slot plus 12 px above and below, and the pitch is the same 72 the environment
+     * menu already uses, so seven slots sit across the frame. The painted slot is narrower than its
+     * pitch, which leaves the gap that makes two slots read as two.
      */
-    const val TASKBAR_H = 72f
+    const val TASKBAR_H = 84f
     const val TASKBAR_PITCH = 72f
     const val TASKBAR_SLOT_W = 64f
-    const val TASKBAR_SLOT_H = 48f
-    const val TASKBAR_GLYPH = 18f
+    const val TASKBAR_SLOT_H = 60f
+    const val TASKBAR_GLYPH = 20f
+
+    /**
+     * The size a slot's numeral is set at, and the one label in the interface larger than any label the
+     * theme holds. A numeral at the theme's largest label measured 6.1 dp of ink on a 411 dp phone,
+     * where ١ is a bare stroke rather than a number; 20 reference px is about 14 dp there. It only ever
+     * sets a single digit, so it needs no room for a word.
+     */
+    const val TASKBAR_LABEL = 20f
 }
 
 /**

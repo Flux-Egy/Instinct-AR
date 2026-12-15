@@ -22,8 +22,16 @@ object Taskbar {
         val kind: WindowKind,
         val minimised: Boolean,
         val focused: Boolean,
-        /** Where the window sits in the strip, from one. Drawn as an Arabic-Indic numeral. */
+        /** Where the window sits in the strip, from one. */
         val index: Int,
+        /**
+         * The numeral the slot carries, or null when its kind appears only once.
+         *
+         * A lone window of a kind needs no number: its glyph already says what it is. Only when a second
+         * window of the same kind is open do the slots need telling apart, and then each of them carries
+         * its place in the strip as an Arabic-Indic numeral.
+         */
+        val badge: String?,
         /** The painted slot box. */
         val rect: Frame2,
         /** The whole pitch around the slot, which is its hit box, so two neighbours leave no dead gap. */
@@ -45,6 +53,7 @@ object Taskbar {
         val pitch = pitchFor(windows.size)
         val slotW = min(ChromeTokens.TASKBAR_SLOT_W, pitch - 4f)
         val row = strip()
+        val kindCounts = windows.groupingBy { it.kind }.eachCount()
         val rowLeft = (Spec.REF_W - pitch * windows.size) / 2f
         return windows.mapIndexed { index, window ->
             val cx = rowLeft + pitch * index + pitch / 2f
@@ -52,6 +61,7 @@ object Taskbar {
             Slot(
                 windowId = window.id,
                 index = index + 1,
+                badge = if ((kindCounts[window.kind] ?: 0) > 1) numerals(index + 1) else null,
                 kind = window.kind,
                 minimised = window.minimized,
                 focused = desktop.isFocused(window.id),
@@ -94,15 +104,17 @@ object Taskbar {
                 c.fillRoundRect(r.left, r.top, r.right, r.bottom, ChromeTokens.WINDOW_RADIUS, Palette.OVERLAY_SOFT)
             }
             val ink = if (slot.minimised) Palette.GLYPH_DIM else Palette.GLYPH
-            Glyphs.kindGlyph(c, slot.kind, r.centerX, r.top + 15f, ChromeTokens.TASKBAR_GLYPH, ink)
-            // The slot says which window with a numeral, not a title. A window title at the reference
-            // sizes lands near nine dp on a 411 dp phone, and Arabic at that size is unreadable; a
-            // numeral in the theme's largest label size reads at the same scale and needs no room for
-            // a word. The glyph says which app, the numeral says which of them.
-            c.text(
-                numerals(slot.index),
-                r.centerX, r.bottom - 5f, Theme.LABEL_ACTION, ink, TextAlign.CENTER
+            val badge = slot.badge
+            Glyphs.kindGlyph(
+                c, slot.kind, r.centerX,
+                if (badge == null) r.centerY else r.top + 20f,
+                ChromeTokens.TASKBAR_GLYPH, ink
             )
+            // A numeral, not a title: at a size that reads, a word needs more width than a slot has,
+            // while a single digit needs none. The glyph says which kind, the numeral which of them.
+            if (badge != null) {
+                c.text(badge, r.centerX, r.bottom - 8f, ChromeTokens.TASKBAR_LABEL, ink, TextAlign.CENTER)
+            }
         }
     }
 
