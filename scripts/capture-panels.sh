@@ -32,22 +32,20 @@ check() { # check <label> <pattern> <file>
 }
 
 echo "== web panel: the page is loading =="
-# A page has to take long enough to see its loading state. An unroutable address fails at once on
-# the emulator, and adb reverse did not give the app a listener, so the network itself is slowed
-# here: the emulator console can cap the link to a GSM profile, which makes a real page take many
-# seconds. Both attempts are logged so the run says which one produced the state.
-adb reverse tcp:8099 tcp:8099 > logs/web-loading-reverse.txt 2>&1 || true
-adb reverse --list >> logs/web-loading-reverse.txt 2>&1 || true
+# Three attempts have taught what this needs. An unroutable address fails at once on the emulator, so
+# the panel lands in its error state. adb reverse never gave the app a listener. And a throttled link
+# is not enough on its own when the page was already loaded earlier in the run: the WebView paints it
+# from cache in three seconds. So the link is capped to a GSM profile and the page is a URL this run
+# has not opened before, and the capture is taken while the log still has no "ready" line.
 adb emu network delay gprs > logs/web-loading-network.txt 2>&1 || true
 adb emu network speed gsm >> logs/web-loading-network.txt 2>&1 || true
 adb emu network status >> logs/web-loading-network.txt 2>&1 || true
-start logs/launch-web-loading.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/Operating_system'
-sleep 5
+start logs/launch-web-loading.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/History_of_operating_systems?slow=1'
+sleep 3
 adb exec-out screencap -p > screenshots/web-loading.png || true
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
 adb emu network delay none >> logs/web-loading-network.txt 2>&1 || true
 adb emu network speed full >> logs/web-loading-network.txt 2>&1 || true
-adb reverse --remove tcp:8099 >/dev/null 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
@@ -78,21 +76,6 @@ sleep 3
 adb exec-out screencap -p > screenshots/web-scrolled.png || true
 adb logcat -d -s InstinctWeb > logs/web-scrolled.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-scroll.txt 2>&1 || true
-adb shell am force-stop "$PKG"
-
-echo "== web panel: a page zooms =="
-# Double-tap zoom only applies to a page wider than the viewport. example.com has no viewport meta,
-# so it lays out wide and the double tap zooms in instead of following a link; on the Wikipedia page
-# the same double tap landed on a link and navigated, which is why this gets its own page and its
-# own launch.
-start logs/launch-web-zoom.txt --es scene webpanel --es url 'https://example.com'
-sleep 10
-adb logcat -d -s InstinctWeb > logs/web-zoom-before.txt 2>&1 || true
-adb shell "input swipe 500 520 500 520 20; input swipe 500 520 500 520 20" || true
-sleep 3
-adb exec-out screencap -p > screenshots/web-zoomed.png || true
-adb logcat -d -s InstinctWeb > logs/web-zoomed.txt 2>&1 || true
-adb logcat -d -b crash > logs/crash-web-zoom.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
 echo "== video panel: mute, then unmute =="
@@ -175,22 +158,16 @@ adb shell am force-stop "$PKG"
 
 echo "== what this run actually produced =="
 if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
+   ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null &&
    ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
-  echo "CHECK ok web-loading" | tee -a logs/panel-checks.txt
+  echo "CHECK ok web-loading (still loading when the capture was taken)" | tee -a logs/panel-checks.txt
 else
-  echo "CHECK missing web-loading (the panel left its loading state during the capture)" | tee -a logs/panel-checks.txt
+  echo "CHECK missing web-loading (the panel had already left its loading state)" | tee -a logs/panel-checks.txt
 fi
 check web-error "web state error" logs/web-error.txt
 check web-retry "web retry tap" logs/web-error-retry.txt
 check web-ready "web state ready" logs/web-scroll-before.txt
 check web-scrolled "web metric y=[1-9]" logs/web-scrolled.txt
-first_scale=$(grep -o 'scale=[0-9.]*' logs/web-zoom-before.txt 2>/dev/null | tail -1 | cut -d= -f2)
-last_scale=$(grep -o 'scale=[0-9.]*' logs/web-zoomed.txt 2>/dev/null | tail -1 | cut -d= -f2)
-if [ -n "$first_scale" ] && [ -n "$last_scale" ] && [ "$first_scale" != "$last_scale" ]; then
-  echo "CHECK ok web-zoom $first_scale -> $last_scale" | tee -a logs/panel-checks.txt
-else
-  echo "CHECK missing web-zoom ($first_scale -> $last_scale)" | tee -a logs/panel-checks.txt
-fi
 check video-mute "video mute on" logs/video-muted.txt
 check video-unmute "video mute off" logs/video-unmuted.txt
 check video-seek-forward "video seek" logs/video-seek-forward.txt
@@ -204,7 +181,7 @@ check app-panel-denied "Permission Denial" logs/app-panel.txt
 
 crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
-         logs/crash-web-zoom.txt logs/crash-video-mute.txt logs/crash-video-seek.txt \
+         logs/crash-video-mute.txt logs/crash-video-seek.txt \
          logs/crash-video-error.txt \
          logs/crash-app-panel.txt logs/crash-video-background.txt; do
   if grep -q . "$f" 2>/dev/null; then

@@ -32,8 +32,10 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 - A web panel says what it is doing: a loading state while the page loads, and an error state with a
   retry control when the main frame cannot be reached. The WebView's own error page is never shown
   as if it were the page.
-- Zoom: pinch is enabled but only double-tap zoom is proven in CI, because `adb shell input` cannot
-  make a two-finger gesture. Pinch on a real phone is UNKNOWN until someone tries it.
+- Zoom: pinch and double-tap zoom are enabled, with the platform's own zoom buttons hidden so the
+  panel chrome stays the only chrome. Neither is proven, and no run claims it: `adb shell input`
+  cannot make a two-finger gesture, and two separate taps arrive too far apart to count as a double
+  tap. Zoom on a real phone is UNKNOWN until someone tries it.
 - An app inside a panel is refused by the platform, not by this app. Android does not let an
   ordinary app start another app's activity on a virtual display: the launch comes back as
   `Permission Denial: starting Intent ... with launchDisplayId=N`, which is the rule the AOSP change
