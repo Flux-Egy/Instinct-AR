@@ -195,8 +195,12 @@ class OverlayView(context: Context) : View(context) {
         if (drag == Drag.WINDOW) {
             val id = dragPanelId ?: return false
             val desktop = scene.desktop ?: return false
+            val current = desktop.byId(id) ?: return false
+            // place() always builds a new Desktop, so "did it move" has to be read off the window's
+            // position. Comparing the Desktop objects made a tap on the drag strip look like a drag.
             val moved = desktop.place(id, dragStartCenterX + (x - dragStartX), dragStartCenterY + (y - dragStartY))
-            if (moved == desktop) return false
+            val after = moved.byId(id) ?: return false
+            if (after.centerX == current.centerX && after.centerY == current.centerY) return false
             scene = scene.copy(desktop = moved)
             return true
         }

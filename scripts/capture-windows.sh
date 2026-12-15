@@ -64,6 +64,10 @@ logs windows-two-closed
 stop
 
 echo "== a launcher tile opens a window: the one path through the interface =="
+# The picker step earlier in the session pins a real app into the launcher, which moves every tile.
+# Clearing the app's data puts the built-in catalogue back, so these tile coordinates are the ones
+# the painter draws.
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 launch launcher
 shot windows-launcher
 # Launcher row two is centred at y 470 with a pitch of 88: the browser tile is the second of four,
