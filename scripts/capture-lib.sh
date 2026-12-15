@@ -14,6 +14,7 @@
 tap() {
   case "${1:-}" in '' | *[!0-9]*) echo "tap needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
   case "${2:-}" in '' | *[!0-9]*) echo "tap needs two whole numbers, got '${1:-}' '${2:-}'" >&2; exit 1 ;; esac
+  inject_gap
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
   # The emulator does drop a synthetic tap now and then: the same press at the same point, with the app
   # running and nothing on top of it, produces no touch line at all. One re-issue is allowed and it is
@@ -52,6 +53,7 @@ tap_raw() {
   # because a lost synthetic press looks exactly like a press nothing wanted.
   local before after
   before=$(adb logcat -d -s InstinctTouch 2>/dev/null | grep -c "DOWN ${1},${2} " || true)
+  inject_gap
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
   sleep 1
   after=$(adb logcat -d -s InstinctTouch 2>/dev/null | grep -c "DOWN ${1},${2} " || true)
@@ -105,6 +107,14 @@ note_miss() { # what x y
   } >> logs/touch-misses.txt 2>&1 || true
 }
 
+# Synthetic presses arrive faster than this app can take them when it is drawing a camera frame and a
+# page at once, and the emulator's input path drops one now and then. Every press waits this long for
+# the previous gesture to finish before it is injected, which is the cheapest half of the fix.
+INJECT_GAP="${INJECT_GAP:-0.3}"
+inject_gap() {
+  sleep "$INJECT_GAP"
+}
+
 # Is the app process up? A press that reaches nothing is one of three things: a lost input, a press the
 # app never had focus for, or an app that is not running at all. Only the last one has an empty pid.
 app_alive() {
@@ -145,6 +155,7 @@ swipe() {
   for v in "${1:-}" "${2:-}" "${3:-}" "${4:-}"; do
     case "$v" in '' | *[!0-9]*) echo "swipe needs four whole numbers, got '${1:-} ${2:-} ${3:-} ${4:-}'" >&2; exit 1 ;; esac
   done
+  inject_gap
   adb shell input swipe "$1" "$2" "$3" "$4" "${5:-400}" || { echo "adb refused the swipe from $1,$2" >&2; exit 1; }
   # A dropped synthetic gesture is re-issued once and written down, the same as a dropped tap: the
   # emulator loses one now and then with the app in front and nothing over it, and the second press
@@ -182,6 +193,7 @@ confirm_input() {
 tap_free() {
   case "${1:-}" in '' | *[!0-9]*) echo "tap_free needs two whole numbers" >&2; exit 1 ;; esac
   case "${2:-}" in '' | *[!0-9]*) echo "tap_free needs two whole numbers" >&2; exit 1 ;; esac
+  inject_gap
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
   wait_down "$1" "$2" && return 0
   relaunch_if_dead || true
@@ -203,6 +215,7 @@ key() {
 hold() {
   case "${1:-}" in down|up) ;; *) echo "hold needs down or up, got '${1:-}'" >&2; exit 1 ;; esac
   case "${3:-}" in '' | *[!0-9]*) echo "hold needs two whole numbers, got '${2:-}' '${3:-}'" >&2; exit 1 ;; esac
+  inject_gap
   adb shell input motionevent "$(echo "$1" | tr 'a-z' 'A-Z')" "$2" "$3" || { echo "adb refused the motionevent $1 at $2,$3" >&2; exit 1; }
   if [ "$1" = down ]; then
     wait_down "$2" "$3" && return 0

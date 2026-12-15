@@ -27,6 +27,13 @@ bash scripts/capture-scenes.sh || failed=1
 bash scripts/stability-check.sh || failed=1
 bash scripts/release-check.sh || failed=1
 
+# How many synthetic presses left no touch line at all this run. The harness re-issues a lost press
+# once and records it; this line is the number to compare between runs.
+misses=$(grep -c "^== " logs/touch-misses.txt 2>/dev/null || true)
+echo "synthetic presses that left no touch line: ${misses:-0} (logs/touch-misses.txt)"
+relaunches=$(grep -c "^== " logs/app-relaunches.txt 2>/dev/null || true)
+echo "scenes relaunched because the app process was gone: ${relaunches:-0} (logs/app-relaunches.txt)"
+
 if [ "$failed" -ne 0 ]; then
   echo "at least one capture script failed: the evidence above is everything that did happen" >&2
   exit 1
