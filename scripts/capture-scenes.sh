@@ -50,6 +50,38 @@ sleep 7
 adb exec-out screencap -p > screenshots/webpanel-tap.png || true
 adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
 adb logcat -d > logs/logcat-tap.txt 2>&1 || true
+# Swipe to the next launcher page.
+adb shell input swipe 430 370 140 370 300 || true
+sleep 2
+adb exec-out screencap -p > screenshots/launcher-swipe.png || true
+adb shell am force-stop ar.instinct.ar
+
+# Environment menu, then select the first slot.
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-env-menu.txt 2>&1 || true
+sleep 4
+adb shell input tap 288 258 || true
+sleep 2
+adb exec-out screencap -p > screenshots/env-menu.png || true
+adb shell input tap 47 420 || true
+sleep 3
+adb exec-out screencap -p > screenshots/env-selected.png || true
+adb logcat -d -b crash > logs/crash-env-menu.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+# Persistence: add the first app in the picker, force stop, relaunch, and read the stored list.
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-addapps.txt 2>&1 || true
+sleep 5
+adb shell input tap 288 200 || true
+sleep 2
+adb shell run-as ar.instinct.ar cat /data/data/ar.instinct.ar/shared_prefs/instinct_ar_launcher.xml > logs/prefs-before-restart.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+sleep 1
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-after-restart.txt 2>&1 || true
+sleep 4
+adb exec-out screencap -p > screenshots/launcher-after-restart.png || true
+adb shell run-as ar.instinct.ar cat /data/data/ar.instinct.ar/shared_prefs/instinct_ar_launcher.xml > logs/prefs-after-restart.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 # Close the panel from its control pill (last glyph, x 352, y 241) and prove it closed.
 adb shell input tap 352 241 || true
 sleep 3
