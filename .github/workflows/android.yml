@@ -77,8 +77,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           # The scene run exercises the debug build; the release check then installs the signed
           # stable build and launches it once, so the APK handed to the user has been run.
+          # The scene run exercises the debug build; the stability gate then measures start time,
+          # frame budget, memory, background behaviour and low memory on the same build and fails
+          # the run on a regression; the release check installs the signed stable build last.
           script: |
             bash scripts/capture-scenes.sh
+            bash scripts/stability-check.sh
             bash scripts/release-check.sh
       - uses: actions/upload-artifact@v4
         if: always()
