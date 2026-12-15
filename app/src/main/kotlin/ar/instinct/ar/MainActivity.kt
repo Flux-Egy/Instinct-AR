@@ -36,8 +36,10 @@ import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Spec
+import ar.instinct.core.ChromeTokens
 import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
+import ar.instinct.core.WindowShape
 
 /**
  * Single activity. Modes:
@@ -247,6 +249,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    /** Tiles whose app is portrait by nature, so they open in the phone-shaped window. */
+    private val portraitApps = setOf("short", "photos-social")
+
     /** Catalogue tiles that open a real page in a panel. */
     private val webTargets = mapOf(
         "browser" to "https://www.google.com",
@@ -262,10 +267,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     private fun openForTile(tile: LauncherTile) {
         val url = webTargets[tile.id]
+        // A social or short-video app is portrait by nature, which is why the clips carry both a
+        // wide window and a phone-shaped one; a page or a clip opens wide.
+        val shape = if (tile.id in portraitApps) WindowShape.TALL else WindowShape.WIDE
         when {
             tile.id == "video" -> openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET, appId = tile.id, title = tile.label)
-            url != null -> openWindow(WindowKind.WEB, url = url, appId = tile.id, title = tile.label)
-            else -> openWindow(WindowKind.APP, appId = tile.id, title = tile.label)
+            url != null -> openWindow(WindowKind.WEB, url = url, appId = tile.id, title = tile.label, shape = shape)
+            else -> openWindow(WindowKind.APP, appId = tile.id, title = tile.label, shape = shape)
         }
     }
 
@@ -515,11 +523,23 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     // ---------------------------------------------------------------- windows
 
-    /** Where a window of each kind opens, in reference pixels: centre x, centre y, width, height. */
-    private fun defaultRect(kind: WindowKind): FloatArray = when (kind) {
-        WindowKind.WEB -> floatArrayOf(330f, 580f, 460f, 300f)
+    /**
+     * Where a window opens, in reference pixels: centre x, centre y, width, height. The wide shape is
+     * the measured 500 x 285 from 07 00:08; the phone shape is the 290 x 500 portrait window that
+     * holds an app which is portrait by nature.
+     */
+    private fun defaultRect(kind: WindowKind, shape: WindowShape): FloatArray = when (kind) {
+        WindowKind.WEB -> if (shape == WindowShape.TALL) {
+            floatArrayOf(170f, 300f, ChromeTokens.TALL_W, ChromeTokens.TALL_H)
+        } else {
+            floatArrayOf(288f, 560f, ChromeTokens.WIDE_W, ChromeTokens.WIDE_H)
+        }
         WindowKind.VIDEO -> floatArrayOf(168f, 230f, 296f, 232f)
-        WindowKind.APP -> floatArrayOf(288f, 420f, 460f, 300f)
+        WindowKind.APP -> if (shape == WindowShape.TALL) {
+            floatArrayOf(170f, 300f, ChromeTokens.TALL_W, ChromeTokens.TALL_H)
+        } else {
+            floatArrayOf(288f, 420f, 460f, ChromeTokens.WIDE_H)
+        }
     }
 
     /**
@@ -532,9 +552,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         url: String? = null,
         asset: String? = null,
         appId: String = "",
-        title: String = ""
+        title: String = "",
+        shape: WindowShape = WindowShape.WIDE
     ) {
-        val rect = defaultRect(kind)
+        val rect = defaultRect(kind, shape)
         val defaultId = when (kind) {
             WindowKind.WEB -> "browser"
             WindowKind.VIDEO -> "clip"
@@ -560,6 +581,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             centerY = rect[1] + shift,
             width = rect[2],
             height = rect[3],
+            shape = shape,
             appId = identity,
             contentUrl = url,
             tabs = if (kind == WindowKind.WEB) listOf("جوجل", "الأخبار", "فيديو") else emptyList(),
@@ -625,7 +647,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     /** EXPAND fills most of the frame with the window; the same glyph puts it back. */
     private fun expandWindow(window: Window) {
         val desktop = overlay.scene.desktop ?: return
-        val rect = defaultRect(window.kind)
+        val rect = defaultRect(window.kind, window.shape)
         val isExpanded = window.width > Spec.REF_W - 60f
         val next = if (isExpanded) {
             window.copy(centerX = rect[0], centerY = rect[1], width = rect[2], height = rect[3])

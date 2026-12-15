@@ -150,14 +150,18 @@ class OverlayView(context: Context) : View(context) {
         val desktop = effective.desktop
         if (desktop != null) {
             val hit = WindowPainter.resolve(desktop, effective.chrome, x, y)
-            if (hit != null && hit.part == WindowPart.DRAG) {
+            // The drag start comes from the scene, not from `effective`: effective has the yaw shift
+            // applied, and the drag writes to the scene, so taking the shifted centre made every
+            // press move the window by the yaw offset and look like a drag.
+            val target = hit?.let { scene.desktop?.byId(it.window.id) }
+            if (hit != null && hit.part == WindowPart.DRAG && target != null) {
                 drag = Drag.WINDOW
-                dragPanelId = hit.window.id
+                dragPanelId = target.id
                 dragStartX = x
                 dragStartY = y
-                dragStartCenterX = hit.window.centerX
-                dragStartCenterY = hit.window.centerY
-                Log.i(tag, "window drag start ${hit.window.id} at ${x.toInt()},${y.toInt()}")
+                dragStartCenterX = target.centerX
+                dragStartCenterY = target.centerY
+                Log.i(tag, "window drag start ${target.id} at ${x.toInt()},${y.toInt()}")
             }
             return
         }
