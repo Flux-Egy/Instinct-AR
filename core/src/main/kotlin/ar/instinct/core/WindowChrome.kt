@@ -6,8 +6,17 @@ package ar.instinct.core
  * what it has to provide so the window system keeps its shape while the look changes.
  */
 object ChromeTokens {
-    const val WINDOW_DEFAULT_W = 500f
-    const val WINDOW_DEFAULT_H = 360f
+    /**
+     * The two shapes the clips show, measured off full-resolution frames: the wide window at 07
+     * 00:08 is 510 of 576 across (88 percent) and 285 tall, aspect about 1.8, and the phone-shaped
+     * one at 07 00:05 is about 290 wide and half the frame tall because it holds a phone app.
+     */
+    const val WIDE_W = 500f
+    const val WIDE_H = 285f
+    const val TALL_W = 290f
+    const val TALL_H = 500f
+    const val WINDOW_DEFAULT_W = WIDE_W
+    const val WINDOW_DEFAULT_H = WIDE_H
     const val MIN_WINDOW_W = 240f
     const val MIN_WINDOW_H = 180f
 

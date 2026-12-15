@@ -19,6 +19,16 @@ data class Frame2(val left: Float, val top: Float, val right: Float, val bottom:
     fun withBottom(newBottom: Float): Frame2 = Frame2(left, top, right, newBottom)
 }
 
+/**
+ * The two window shapes in the reference: a wide window for a page, a grid or a video, and a
+ * phone-shaped one for an app that is portrait by nature. The shape is geometry only; [WindowKind]
+ * stays the content.
+ */
+enum class WindowShape(val width: Float, val height: Float) {
+    WIDE(ChromeTokens.WIDE_W, ChromeTokens.WIDE_H),
+    TALL(ChromeTokens.TALL_W, ChromeTokens.TALL_H)
+}
+
 enum class WindowKind {
     /** A page: the app composites a real WebView inside [WindowChrome.contentRect]. */
     WEB,
@@ -44,6 +54,8 @@ data class Window(
     val centerY: Float,
     val width: Float = ChromeTokens.WINDOW_DEFAULT_W,
     val height: Float = ChromeTokens.WINDOW_DEFAULT_H,
+    /** Which of the two shapes this window wears. Geometry only, never content. */
+    val shape: WindowShape = if (width > height) WindowShape.WIDE else WindowShape.TALL,
     val z: Int = 0,
     val minimized: Boolean = false,
     /**

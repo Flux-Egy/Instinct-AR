@@ -16,8 +16,8 @@ shot() { adb exec-out screencap -p > "screenshots/$1.png" || true; }
 logs() { adb logcat -d -s InstinctAR InstinctTouch > "logs/$1.txt" 2>&1 || true; }
 stop() { adb shell am force-stop ar.instinct.ar; }
 
-# Window geometry, as MainActivity opens it:
-#   browser  460 x 300 at (330, 580)  -> frame x 100..560, y 430..730
+# Window geometry, as MainActivity opens it (measured shapes: wide 500 x 285, phone 290 x 500):
+#   browser  500 x 285 at (288, 560)  -> frame x  38..538, y 417..702
 #   clip     296 x 232 at (168, 230)  -> frame x  20..316, y 114..346
 # Dark chrome draws the pill above a window; light chrome draws it below and puts a title bar on top.
 
@@ -39,8 +39,8 @@ logs windows-two-raised
 stop
 
 launch windows-two
-# Drag the browser by the handle bar inside its bottom edge: from (330, 725) up and left.
-adb shell input swipe 330 725 250 600 400 || true
+# Drag the browser by the handle bar inside its bottom edge: from (288, 695) up and left.
+adb shell input swipe 288 695 208 560 400 || true
 sleep 2
 shot windows-two-dragged
 logs windows-two-dragged
@@ -56,36 +56,23 @@ logs windows-two-paused
 stop
 
 launch windows-two
-# Browser pill sits above the browser at y 404; the red X is the last of four, at x 378.
-adb shell input tap 378 404 || true
+# Browser pill sits above the browser at y 391; the red X is the last of four, at x 336.
+adb shell input tap 336 391 || true
 sleep 2
 shot windows-two-closed
 logs windows-two-closed
 stop
 
-echo "== a launcher tile opens a window: the one path through the interface =="
-# The picker step earlier in the session pins a real app into the launcher, which moves every tile.
-# Clearing the app's data puts the built-in catalogue back, so these tile coordinates are the ones
-# the painter draws.
-adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+echo "== the interface opens a window: the action pill =="
+# Every tile on the emulator is a device app, and a device app launches itself instead of opening a
+# window of ours, so the reachable entry point here is the action pill: three 132-wide pills with
+# 12 gaps, centred at y 570, so the third (فتح لوحة) is centred at (420, 570).
 launch launcher
 shot windows-launcher
-# Launcher row two is centred at y 470 with a pitch of 88: the browser tile is the second of four,
-# at (244, 470). A tap there has to put a window in the room, not the old panel.
-adb shell input tap 244 470 || true
+adb shell input tap 420 570 || true
 sleep 6
-shot tile-opened-window
-logs tile-opened-window
-stop
-
-echo "== a second tile opens a second window that can be raised and dragged =="
-launch launcher
-adb shell input tap 244 470 || true
-sleep 5
-adb shell input tap 464 370 || true
-sleep 6
-shot tile-two-windows
-logs tile-two-windows
+shot pill-opened-window
+logs pill-opened-window
 stop
 
 echo "== the same windows in the light title-bar chrome =="
@@ -100,8 +87,8 @@ logs windows-light-raised
 stop
 
 launch windows-light
-# The window buttons are at the trailing end of the title bar: close is centred at (542, 445).
-adb shell input tap 542 445 || true
+# The window buttons are at the trailing end of the title bar: close is centred at (520, 432).
+adb shell input tap 520 432 || true
 sleep 2
 shot windows-light-closed
 logs windows-light-closed
