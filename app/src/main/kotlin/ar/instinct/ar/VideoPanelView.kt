@@ -41,7 +41,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     private var surface: Surface? = null
     private var assetName: String? = null
     private var muted = false
-    private var pendingPlay = false
+    private var prepared = false
 
     /** Reports position, duration and whether the clip is running, for the media bar. */
     var onProgress: ((positionMs: Int, durationMs: Int, playing: Boolean) -> Unit)? = null
@@ -69,7 +69,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
                 Log.i(TAG, "video prepared $asset")
                 surface?.let { s -> it.setSurface(s) }
                 it.start()
-                pendingPlay = true
+                prepared = true
                 onProgress?.invoke(0, it.duration, true)
             }
             mp.setOnErrorListener { _, what, extra ->
@@ -97,9 +97,11 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     }
 
     /** True when the clip is running. */
-    fun isPlaying(): Boolean = player?.let { runCatching { it.isPlaying }.getOrDefault(false) } ?: false
+    fun isPlaying(): Boolean =
+        prepared && player?.let { runCatching { it.isPlaying }.getOrDefault(false) } == true
 
     fun togglePlay() {
+        if (!prepared) return
         val mp = player ?: return
         runCatching {
             if (mp.isPlaying) mp.pause() else mp.start()
@@ -108,6 +110,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     }
 
     fun seekBy(deltaMs: Int) {
+        if (!prepared) return
         val mp = player ?: return
         val target = (runCatching { mp.currentPosition }.getOrDefault(0) + deltaMs)
             .coerceIn(0, runCatching { mp.duration }.getOrDefault(0))
@@ -125,6 +128,9 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
 
     /** Called on a timer by the activity so the media bar follows the clip. */
     fun publish() {
+        // Asking a player for its duration or position before it is prepared is an error state, and
+        // the timer starts the moment the panel opens, so this guard is load bearing.
+        if (!prepared) return
         val mp = player ?: return
         val position = runCatching { mp.currentPosition }.getOrDefault(0)
         val duration = runCatching { mp.duration }.getOrDefault(0)
@@ -137,7 +143,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
             runCatching { mp.release() }
         }
         player = null
-        pendingPlay = false
+        prepared = false
         onProgress?.invoke(0, 0, false)
     }
 
