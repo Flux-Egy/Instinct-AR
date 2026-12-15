@@ -390,6 +390,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             installed.forEach { apps.icon(it.packageName) }
         }.start()
 
+        Log.i(TAG, "picker items ${installed.size}")
         val pinned = addedApps.packages().toMutableList()
         val list = android.widget.ListView(this)
         val adapter = object : android.widget.BaseAdapter() {
@@ -438,6 +439,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             }
             overlay.userTiles = apps.launcherTiles(addedApps.packages())
             adapter.notifyDataSetChanged()
+            Log.i(TAG, "picker pick $packageName pinned=${packageName in pinned} total=${addedApps.packages().size}")
         }
         dialog.show()
     }

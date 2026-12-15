@@ -130,6 +130,36 @@ done
 
 echo "== crash buffers =="
 cat logs/crash.txt || true
+echo "== pick an app from the picker =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-picker.txt 2>&1 || true
+sleep 7
+adb exec-out screencap -p > screenshots/picker-before.png || true
+# Rows in the picker are 139 tall from y 70; the third row, Camera, is centred at y 275.
+adb shell input tap 300 275 || true
+sleep 2
+# إغلاق sits at the bottom right of the dialog.
+adb shell input tap 460 985 || true
+sleep 2
+adb exec-out screencap -p > screenshots/picker-picked.png || true
+adb logcat -d -s InstinctAR | grep -E "picker " > logs/picker.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-picker.txt 2>&1 || true
+adb logcat -d > logs/logcat-picker.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== tapping a tile opens the real app =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-tile.txt 2>&1 || true
+sleep 6
+# First tile slot: five tiles per row, the first centred at (116, 372).
+adb shell input tap 116 372 || true
+sleep 4
+adb exec-out screencap -p > screenshots/tile-launched.png || true
+adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -4 > logs/after-tile-tap.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-tile.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== palm button opens and closes the launcher =="
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
