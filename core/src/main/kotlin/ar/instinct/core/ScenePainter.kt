@@ -237,12 +237,14 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
                 }
             }
             PillIcon.EXPAND -> {
-                arrow(c, x - 2f, y + 2f, x + g * 0.29f, y - g * 0.29f, Palette.GLYPH, stroke)
-                arrow(c, x - 2f, y - 2f, x + g * 0.29f, y + g * 0.29f, Palette.GLYPH, stroke)
+                // One arrow per diagonal, out from the middle: four heads crowded into 20 px read as
+                // a single crossed blob.
+                arrow(c, x - g * 0.04f, y + g * 0.04f, x + g * 0.30f, y - g * 0.30f, Palette.GLYPH, stroke)
+                arrow(c, x + g * 0.04f, y - g * 0.04f, x - g * 0.30f, y + g * 0.30f, Palette.GLYPH, stroke)
             }
             PillIcon.COLLAPSE -> {
-                arrow(c, x + g * 0.29f, y - g * 0.29f, x - 4f, y + 4f, Palette.GLYPH, stroke)
-                arrow(c, x + g * 0.29f, y + g * 0.29f, x - 4f, y - 4f, Palette.GLYPH, stroke)
+                arrow(c, x + g * 0.30f, y - g * 0.30f, x - g * 0.04f, y + g * 0.04f, Palette.GLYPH, stroke)
+                arrow(c, x - g * 0.30f, y + g * 0.30f, x + g * 0.04f, y - g * 0.04f, Palette.GLYPH, stroke)
             }
             PillIcon.CLOSE -> {
                 val a = g * 0.25f
@@ -279,7 +281,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         if (len < 0.01f) return
         val ux = dx / len
         val uy = dy / len
-        val head = 5f
+        val head = 3.8f
         c.line(toX, toY, toX - ux * head - uy * head * 0.7f, toY - uy * head + ux * head * 0.7f, color, width)
         c.line(toX, toY, toX - ux * head + uy * head * 0.7f, toY - uy * head - ux * head * 0.7f, color, width)
     }
