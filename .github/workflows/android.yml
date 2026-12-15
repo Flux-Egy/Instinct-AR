@@ -1,5 +1,11 @@
 name: android
 
+# One run per branch at a time: a newer push cancels the older run of the same branch, so a queue of
+# stale runs cannot hold up everyone else's evidence.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     # Feature branches run CI on their own pushes, so a branch agent never has to dispatch by hand.
