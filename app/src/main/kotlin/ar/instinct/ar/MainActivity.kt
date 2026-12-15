@@ -27,6 +27,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ar.instinct.core.Fixtures
+import ar.instinct.core.HudState
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
@@ -59,7 +60,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val backdrop = BackdropBlur()
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startCamera() else Log.w(TAG, "camera permission denied; interface still draws")
+        if (granted) {
+            startCamera()
+        } else {
+            Log.w(TAG, "camera permission denied; interface still draws")
+            showCameraNotice()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -474,8 +480,23 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 // A viewer can block the camera, and some devices have none. Say so and keep drawing.
                 Log.w(TAG, "camera unavailable: ${error.message}")
                 overlay.drawStandInBackground = true
+                showCameraNotice()
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    /**
+     * Says in plain Arabic that the room picture is missing, rather than leaving a black frame that
+     * looks like the app failed.
+     */
+    private fun showCameraNotice() {
+        val scene = overlay.scene
+        overlay.scene = scene.copy(
+            hud = HudState(
+                hintLines = listOf("الكاميرا غير متاحة", "سيعمل التطبيق دون صورة للغرفة")
+            )
+        )
+        Log.i(TAG, "camera notice shown")
     }
 
     /** Downscale the frame and hand it to the blur, then recycle it. Runs off the render path. */

@@ -299,6 +299,20 @@ adb logcat -d -s InstinctAR | grep "panel action" > logs/webpill.txt 2>&1 || tru
 adb logcat -d -b crash > logs/crash-webpill.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== no camera permission: the app says so and keeps drawing =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm revoke ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-nocamera.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/no-camera.png || true
+echo "pid without camera: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
+adb logcat -d -s InstinctAR | grep -E "camera notice|camera unavailable|camera permission" > logs/no-camera.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-nocamera.txt 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== open and close a panel six times =="
 adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
