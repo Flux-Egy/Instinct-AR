@@ -154,9 +154,18 @@ adb shell pm grant "$PKG" android.permission.CAMERA > /dev/null 2>&1 || true
 adb logcat -c || true
 adb shell am start -W -n "$ACT" > logs/stability-launch-panel-jank.txt 2>&1 || true
 sleep 6
-adb shell dumpsys gfxinfo "$PKG" reset > /dev/null 2>&1 || true
 adb shell input tap 420 570 || true          # فتح لوحة
-sleep 3
+# The window and its page have to be up before anything is measured. Opening it is a one-time cost
+# (a layout and a WebView's first paint), and the room scenario does not include its equivalent either:
+# it resets after the scene is already on screen. Measured from before the open, this number was a tail
+# of seven frames out of 125 (p50 65 ms, p90 113 ms, then 350, 350, 850, 850, 850, 900, 1500) and said
+# nothing about what dragging and resizing a window costs.
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  if adb logcat -d -s InstinctWeb | grep -q "web state ready"; then break; fi
+  sleep 1
+done
+sleep 1
+adb shell dumpsys gfxinfo "$PKG" reset > /dev/null 2>&1 || true
 adb shell input swipe 288 589 288 500 300 || true   # drag by the handle
 sleep 1
 adb shell input swipe 548 595 480 540 400 || true   # resize from the corner
