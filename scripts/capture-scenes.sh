@@ -82,9 +82,15 @@ adb exec-out screencap -p > screenshots/launcher-after-restart.png || true
 adb shell run-as ar.instinct.ar cat /data/data/ar.instinct.ar/shared_prefs/instinct_ar_launcher.xml > logs/prefs-after-restart.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
-# Move the panel by its handle bar, then resize it from its corner bracket.
+# Move and resize the panel. Self contained: the app is launched fresh in the webpanel scene so the
+# drags never depend on state left behind by an earlier step.
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-drag.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/panel-before-drag.png || true
 # Panel: 520x330 centred at (288, 430), so the handle sits at (288, 589) and the bracket at (548, 595).
-adb shell input swipe 288 589 288 520 300 || true
+adb shell input swipe 288 589 288 500 300 || true
 sleep 2
 echo "pid after move: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
 adb exec-out screencap -p > screenshots/panel-moved.png || true
