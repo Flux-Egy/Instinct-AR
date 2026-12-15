@@ -571,7 +571,13 @@ for line in open(sys.argv[1]).read().splitlines():
 if not frames or not placed:
     print("missing anchor or placement line in logs/anchor.txt")
     raise SystemExit(1)
-yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
+# The clip control appends its own anchor line after the loop, so the frame under test is the one that
+# actually asked for a -15 degree turn, not whichever line came last.
+turned_frames = [f for f in frames if abs(f[0] - (-15.0)) < 0.5]
+if not turned_frames:
+    print(f"MISMATCH: no capture asked for a -15 degree turn (yaws seen: {[f[0] for f in frames]})")
+    raise SystemExit(1)
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = turned_frames[-1]
 w, h, px, py = placed
 print(f"yaw {yaw}: frame {wl},{wt},{wr},{wb}, content {cl},{ct},{cr},{cb}, placed {w}x{h} at {px},{py} inset {inset}")
 # The last capture asks for a 30 degree turn. If the scene never turned, a page can sit perfectly
@@ -682,7 +688,13 @@ if not frames or not placed or tilt is None:
     print(f"missing anchor, placement or tilt line (frames={len(frames)}, placed={placed}, tilt={tilt})")
     raise SystemExit(1)
 
-yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
+# The clip control appends its own anchor line after the loop, so the frame under test is the one that
+# actually asked for a -15 degree turn, not whichever line came last.
+turned_frames = [f for f in frames if abs(f[0] - (-15.0)) < 0.5]
+if not turned_frames:
+    print(f"MISMATCH: no capture asked for a -15 degree turn (yaws seen: {[f[0] for f in frames]})")
+    raise SystemExit(1)
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = turned_frames[-1]
 w, h, px, py = placed
 window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
 content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
@@ -707,7 +719,7 @@ elif not placed_right:
 elif not contained:
     print("MISMATCH: the page left the window it belongs to")
 else:
-    print("the page leans with its window and stays inside it")
+    print("the page sits inside the window the room turned")
 raise SystemExit(0 if (painted > 0 and turned and moved and placed_right and contained) else 1)
 PY
 tilt_fail=$?

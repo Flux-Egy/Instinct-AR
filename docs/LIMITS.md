@@ -46,9 +46,16 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   does not change size when the phone moves closer, and two windows never occlude each other by depth.
 - The desktop preview cannot draw a perspective (Java2D's transform is affine), so the preview shows
   windows flat. The tilt is only visible in device captures.
-- The page or clip inside a window is a real view turned by the same angle about its own centre. Its
-  centre is the content rect's centre, not the window's, so the two lean together to within a pixel
-  or two at the edges rather than exactly.
+- The chrome of a window leans; the content inside it does not. The real page or clip view is placed
+  on the flat content rectangle, inset far enough that it stays inside the leaning frame, and the view
+  is given the same rotation (rotationY -12, camera distance equal to the projection's eye distance,
+  read back from the view 1.2 seconds later and still set). The pixels stay square anyway, for a page
+  and for a clip alike, so this is not a WebView limit: something between the view transform and the
+  screen drops it. Until that is found, a turned window is a leaning frame with a flat content area
+  inside it, and no capture or report may call the content leaning.
+- What would fix it, if it is ever worth the cost: draw the content into a texture and paint it through
+  the same homography as the chrome. That trades the view's own input handling for a correct skew, so
+  it is not a change to make quietly.
 
 ## Panel content
 
