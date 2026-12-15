@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import ar.instinct.core.Environments
@@ -24,6 +25,7 @@ import ar.instinct.core.withYawDegrees
 class OverlayView(context: Context) : View(context) {
 
     private val painter = ScenePainter(glassEnabled = DeviceProfile.glassEnabled(context))
+    private val tag = "InstinctTouch"
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     var apps: AppRepository? = null
@@ -200,6 +202,13 @@ class OverlayView(context: Context) : View(context) {
         )
     }
 
+    /** The focused panel's rectangle in reference units, for the touch log. */
+    private fun rectOf(): String {
+        val p = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull()
+            ?: return "none"
+        return "${p.left.toInt()},${p.top.toInt()},${p.right.toInt()},${p.bottom.toInt()}"
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
@@ -227,13 +236,16 @@ class OverlayView(context: Context) : View(context) {
             downX = event.x / scale0
             downY = event.y / scale0
             beginDrag(downX, downY)
+            Log.i(tag, "DOWN ${downX.toInt()},${downY.toInt()} drag=$drag rect=${rectOf()}")
             return true
         }
         if (event.action == MotionEvent.ACTION_MOVE) {
-            updateDrag(event.x / scale0, event.y / scale0)
+            val changed = updateDrag(event.x / scale0, event.y / scale0)
+            Log.i(tag, "MOVE ${(event.x / scale0).toInt()},${(event.y / scale0).toInt()} changed=$changed rect=${rectOf()}")
             return true
         }
         if (event.action == MotionEvent.ACTION_CANCEL) {
+            Log.i(tag, "CANCEL drag=$drag rect=${rectOf()}")
             drag = Drag.NONE
             return true
         }
@@ -258,15 +270,20 @@ class OverlayView(context: Context) : View(context) {
             return true
         }
 
-        val launcher = effective.launcher ?: return true
+        Log.i(tag, "UP ${x.toInt()},${y.toInt()} drag=$drag rect=${rectOf()}")
+        // A drag has to finish here even when no launcher is open: a panel is exactly the case where
+        // the launcher has already handed the frame over, and the old order skipped saving geometry.
         if (drag != Drag.NONE) {
             val moved = updateDrag(x, y)
             drag = Drag.NONE
             if (moved) {
+                Log.i(tag, "geometry settled rect=${rectOf()}")
                 onPanelGeometryChanged?.invoke()
                 return true
             }
         }
+
+        val launcher = effective.launcher ?: return true
 
         val dxSwipe = x - downX
         val dySwipe = y - downY
