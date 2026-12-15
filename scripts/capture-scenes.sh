@@ -559,32 +559,35 @@ done
 # The real page has to sit inside the frame the room moved with it: four pixels in from each edge.
 python3 - logs/anchor.txt > logs/anchor-check.txt 2>&1 <<'PY'
 import re, sys
-panel = None
-content = None
+frames = []
+placed = None
 for line in open(sys.argv[1]).read().splitlines():
-    m = re.search(r"anchor yaw=(-?[\d.]+) panel=(-?\d+),(-?\d+),(-?\d+),(-?\d+)", line)
+    m = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", line)
     if m:
-        panel = (float(m.group(1)), tuple(int(m.group(i)) for i in range(2, 6)))
-    c = re.search(r"panel content (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
-    if c:
-        content = tuple(int(c.group(i)) for i in range(1, 5))
-if not panel or not content:
-    print("missing anchor or content line in logs/anchor.txt")
+        frames.append((float(m.group(1)),) + tuple(int(m.group(i)) for i in range(2, 11)))
+    p = re.search(r"panel content (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
+    if p:
+        placed = tuple(int(p.group(i)) for i in range(1, 5))
+if not frames or not placed:
+    print("missing anchor or placement line in logs/anchor.txt")
     raise SystemExit(1)
-yaw, (left, top, right, bottom) = panel
-w, h, cx, cy = content
-print(f"yaw {yaw}: frame {left},{top},{right},{bottom}, page {w}x{h} at {cx},{cy}")
-# The last capture asks for a 30 degree turn. If the scene never turned, the page can sit perfectly
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
+w, h, px, py = placed
+print(f"yaw {yaw}: frame {wl},{wt},{wr},{wb}, content {cl},{ct},{cr},{cb}, placed {w}x{h} at {px},{py} inset {inset}")
+# The last capture asks for a 30 degree turn. If the scene never turned, a page can sit perfectly
 # inside an unturned frame and prove nothing, so the turn itself is checked first.
 turned = abs(yaw - 30.0) < 0.5
-inside = cx == left + 4 and cy == top + 4
+moved = frames[0][1] - wl > 100
+inside = px == cl + inset and py == ct + inset
 if not turned:
     print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected 30.0)")
+elif not moved:
+    print(f"MISMATCH: the frame did not move with the room ({wl} at 30 degrees, {frames[0][1]} at 0)")
 elif not inside:
-    print("MISMATCH: the page did not follow its frame")
+    print(f"MISMATCH: the page is at {px},{py} but its content rect is {cl},{ct} with an inset of {inset}")
 else:
-    print("page sits inside the turned frame")
-raise SystemExit(0 if (turned and inside) else 1)
+    print("page sits inside the frame the room turned")
+raise SystemExit(0 if (turned and moved and inside) else 1)
 PY
 anchor_fail=$?
 echo "anchor check exit=$anchor_fail" >> logs/anchor-check.txt

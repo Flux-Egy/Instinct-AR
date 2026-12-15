@@ -376,7 +376,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val clipRect = clip?.let { chrome.contentRect(it) }
             placeContent(panelContent, pageRect, "window page", 1f, 1f)
             placeContent(videoContent, clipRect, "window clip", 1f, 1f)
-            logAnchor(scene, page?.let { Frame2(it.left, it.top, it.right, it.bottom) }, pageRect)
+            logAnchor(scene, page?.let { Frame2(it.left, it.top, it.right, it.bottom) }, pageRect, 1f)
             return
         }
         val panels = scene.panels
@@ -384,7 +384,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val clipPanel = panels.firstOrNull { it.kind == PanelKind.VIDEO }
         placeContent(panelContent, pagePanel?.frame, "panel content", 4f, 14f)
         placeContent(videoContent, clipPanel?.frame, "video content", 4f, 14f)
-        logAnchor(scene, pagePanel?.frame, pagePanel?.frame)
+        logAnchor(scene, pagePanel?.frame, pagePanel?.frame, 4f)
     }
 
     /**
@@ -393,11 +393,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     private var lastAnchorLine = ""
 
-    private fun logAnchor(scene: Scene, frame: Frame2?, content: Frame2?) {
+    private fun logAnchor(scene: Scene, frame: Frame2?, content: Frame2?, inset: Float) {
         if (frame == null || content == null) return
         val line = String.format(
             java.util.Locale.US,
-            "anchor yaw=%.1f window=%d,%d,%d,%d content=%d,%d,%d,%d",
+            "anchor yaw=%.1f window=%d,%d,%d,%d content=%d,%d,%d,%d inset=%.0f",
             scene.yawDeg,
             frame.left.toInt(),
             frame.top.toInt(),
@@ -406,7 +406,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             content.left.toInt(),
             content.top.toInt(),
             content.right.toInt(),
-            content.bottom.toInt()
+            content.bottom.toInt(),
+            inset
         )
         if (line == lastAnchorLine) return
         lastAnchorLine = line
