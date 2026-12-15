@@ -209,6 +209,21 @@ class OverlayView(context: Context) : View(context) {
     }
 
     /** Swipe left and right to change launcher page. */
+    /** The arrow always moves on, so the last page returns to the first instead of going dead. */
+    private fun advancePage() {
+        val base = scene.launcher ?: return
+        val pages = maxOf(1, (userTiles.size + TILES_PER_PAGE - 1) / TILES_PER_PAGE)
+        if (pages <= 1) return
+        val next = if (base.pageIndex + 1 >= pages) 0 else base.pageIndex + 1
+        rebuilding = true
+        try {
+            scene = scene.copy(launcher = base.copy(pageIndex = next))
+        } finally {
+            rebuilding = false
+        }
+        rebuildLauncher()
+    }
+
     private fun changePage(direction: Int) {
         val base = scene.launcher ?: return
         val pages = maxOf(1, (userTiles.size + TILES_PER_PAGE - 1) / TILES_PER_PAGE)
@@ -403,7 +418,7 @@ class OverlayView(context: Context) : View(context) {
         val chevronDy = y - Spec.ACTION_PILL_Y
         if (chevronDx * chevronDx + chevronDy * chevronDy <= 26f * 26f) {
             Log.i(tag, "page arrow")
-            changePage(1)
+            advancePage()
             return true
         }
 

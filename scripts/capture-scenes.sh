@@ -245,6 +245,20 @@ adb logcat -d -s InstinctVideo > logs/video.txt 2>&1 || true
 adb shell input tap 229 256 || true
 sleep 2
 adb exec-out screencap -p > screenshots/videopanel-paused.png || true
+# The video pill has seven glyphs from x 199.5 with a 29.5 pitch: 0 rewind, 2 forward,
+# 3 volume, 4 expand, 5 collapse.
+adb shell input tap 200 256 || true
+sleep 1
+adb shell input tap 258 256 || true
+sleep 1
+adb shell input tap 288 256 || true
+sleep 1
+adb shell input tap 318 256 || true
+sleep 2
+adb exec-out screencap -p > screenshots/videopanel-expanded.png || true
+adb shell input tap 347 256 || true
+sleep 2
+adb exec-out screencap -p > screenshots/videopanel-collapsed.png || true
 # Dragging the media bar scrubs the clip: the bar runs from x 188 to 388 at y 592.
 adb shell input swipe 200 592 380 592 400 || true
 sleep 2
@@ -256,6 +270,24 @@ adb exec-out screencap -p > screenshots/videopanel-closed.png || true
 adb logcat -d -s InstinctAR | grep "panel action" > logs/video-actions.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-videopanel.txt 2>&1 || true
 adb logcat -d > logs/logcat-videopanel.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== the web pill: expand, reload, back =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-webpill.txt 2>&1 || true
+sleep 7
+# Four glyphs from x 199.5 with a 59 pitch at y 241: back, reload, expand, close.
+adb shell input tap 318 241 || true
+sleep 2
+adb exec-out screencap -p > screenshots/webpill-expanded.png || true
+adb shell input tap 258 241 || true
+sleep 3
+adb exec-out screencap -p > screenshots/webpill-reloaded.png || true
+adb shell input tap 200 241 || true
+sleep 2
+adb exec-out screencap -p > screenshots/webpill-back.png || true
+adb logcat -d -s InstinctAR | grep "panel action" > logs/webpill.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-webpill.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 echo "== panel geometry survives a restart =="
