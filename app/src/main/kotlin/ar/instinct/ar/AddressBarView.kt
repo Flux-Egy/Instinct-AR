@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -50,6 +51,7 @@ class AddressBarView(context: Context) : FrameLayout(context) {
     /** Shows the address of the page on screen, in the material of the chrome around it. */
     fun show(url: String, light: Boolean) {
         val host = hostOf(url)
+        if (host.isNotEmpty() && host != label.text) Log.i(TAG, "address $host")
         label.text = host
         label.setTextColor(if (light) 0xFF1B1B1F.toInt() else 0xFFF2F2F4.toInt())
         lock.tint(if (light) 0xFF6E6E76.toInt() else 0xFFB9B9C0.toInt())
@@ -66,6 +68,10 @@ class AddressBarView(context: Context) : FrameLayout(context) {
         val withoutScheme = url.substringAfter("://", url)
         val host = withoutScheme.substringBefore('/').substringBefore('?')
         return if (host.isBlank()) url else host
+    }
+
+    private companion object {
+        const val TAG = "InstinctAddress"
     }
 
     /** A small padlock: a body and a shackle, drawn rather than typed as a character. */

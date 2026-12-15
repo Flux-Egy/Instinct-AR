@@ -81,6 +81,14 @@ class PanelContentView(context: Context) : FrameLayout(context) {
             text = "إعادة المحاولة"
             textSize = 15f
             isAllCaps = false
+            setTextColor(Color.WHITE)
+            // A pill on the light card, so the control belongs to this interface rather than to the
+            // platform's default grey button.
+            background = GradientDrawable().apply {
+                setColor(0xFF141416.toInt())
+                cornerRadius = dp(23).toFloat()
+            }
+            stateListAnimator = null
             layoutParams = LinearLayout.LayoutParams(dp(190), dp(46)).apply { topMargin = dp(16) }
             setOnClickListener {
                 Log.i(TAG, "web retry tap")
@@ -223,6 +231,22 @@ class PanelContentView(context: Context) : FrameLayout(context) {
         view.goBack()
         Log.i(TAG, "back=went")
         return true
+    }
+
+    /** Stops the page's audio and timers while the interface is not on screen. */
+    fun pauseForBackground() {
+        val view = web ?: return
+        view.onPause()
+        view.pauseTimers()
+        Log.i(TAG, "web paused for background ${currentUrl ?: ""}")
+    }
+
+    /** Lets the page run again when the interface comes back. */
+    fun resumeAfterBackground() {
+        val view = web ?: return
+        view.onResume()
+        view.resumeTimers()
+        Log.i(TAG, "web resumed from background ${currentUrl ?: ""}")
     }
 
     fun clear() {

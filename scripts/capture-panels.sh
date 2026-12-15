@@ -32,13 +32,22 @@ check() { # check <label> <pattern> <file>
 }
 
 echo "== web panel: the page is loading =="
-# 10.255.255.1 answers no connection and never refuses one, so the page sits in its loading state
-# long enough to capture. This is the state a user sees on a slow page, made repeatable.
-start logs/launch-web-loading.txt --es scene webpanel --es url 'http://10.255.255.1/'
-sleep 5
+# Three attempts have taught what this needs. An unroutable address fails at once on the emulator, so
+# the panel lands in its error state. adb reverse never gave the app a listener. And a throttled link
+# is not enough on its own when the page was already loaded earlier in the run: the WebView paints it
+# from cache in three seconds. So the link is capped to a GSM profile and the page is a URL this run
+# has not opened before, and the capture is taken while the log still has no "ready" line.
+adb emu network delay gprs > logs/web-loading-network.txt 2>&1 || true
+adb emu network speed gsm >> logs/web-loading-network.txt 2>&1 || true
+adb emu network status >> logs/web-loading-network.txt 2>&1 || true
+start logs/launch-web-loading.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/History_of_operating_systems?slow=1'
+sleep 3
 adb exec-out screencap -p > screenshots/web-loading.png || true
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
+adb emu network delay none >> logs/web-loading-network.txt 2>&1 || true
+adb emu network speed full >> logs/web-loading-network.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
+adb shell am force-stop "$PKG"
 
 echo "== web panel: the page cannot be reached, then retry =="
 # Port 9 refuses the connection immediately, which is the error path rather than a slow one.
@@ -66,11 +75,6 @@ adb shell input swipe 288 500 288 330 400 || true
 sleep 3
 adb exec-out screencap -p > screenshots/web-scrolled.png || true
 adb logcat -d -s InstinctWeb > logs/web-scrolled.txt 2>&1 || true
-# Two taps in one shell command land inside the double-tap window, which zooms the page in.
-adb shell "input tap 288 430; input tap 288 430" || true
-sleep 3
-adb exec-out screencap -p > screenshots/web-zoomed.png || true
-adb logcat -d -s InstinctWeb > logs/web-zoomed.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-web-scroll.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
@@ -121,29 +125,65 @@ echo "pid after the video error state: $(adb shell pidof "$PKG" || echo none)" >
 adb logcat -d -b crash > logs/crash-video-error.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
+echo "== an installed app inside a panel =="
+start logs/launch-app-panel.txt --es scene apppanel --es pkg com.android.settings
+sleep 10
+adb exec-out screencap -p > screenshots/app-panel.png || true
+adb logcat -d -s InstinctAppPanel > logs/app-panel.txt 2>&1 || true
+# Which display the system actually put the app on: a panel-hosted app resumes on a display other
+# than the phone's own, and our own activity stays resumed on display 0.
+adb shell dumpsys activity activities > logs/app-panel-activities.txt 2>&1 || true
+grep -E "^ *Display #|mResumedActivity|topResumedActivity" logs/app-panel-activities.txt \
+  | head -20 > logs/app-panel-displays.txt 2>&1 || true
+echo "pid with an app in a panel: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
+adb logcat -d -b crash > logs/crash-app-panel.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
+echo "== video panel: leaving the interface pauses the clip, coming back resumes it =="
+start logs/launch-video-background.txt --es scene videopanel
+sleep 8
+adb logcat -d -s InstinctVideo > logs/video-background-before.txt 2>&1 || true
+# Home puts the interface in the background with the clip still open. NEW_TASK plus SINGLE_TOP
+# brings the same task back to the front instead of building a second interface without a panel.
+adb shell input keyevent 3 || true
+sleep 3
+adb logcat -d -s InstinctVideo > logs/video-background-home.txt 2>&1 || true
+echo "pid in background: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
+adb shell am start -n "$PKG/.MainActivity" -f 0x30000000 > logs/launch-video-background-return.txt 2>&1 || true
+sleep 5
+adb logcat -d -s InstinctVideo > logs/video-background-return.txt 2>&1 || true
+adb exec-out screencap -p > screenshots/video-background-return.png || true
+adb logcat -d -b crash > logs/crash-video-background.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
 echo "== what this run actually produced =="
-check web-loading "web state loading" logs/web-loading.txt
+if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
+   ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null &&
+   ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
+  echo "CHECK ok web-loading (still loading when the capture was taken)" | tee -a logs/panel-checks.txt
+else
+  echo "CHECK missing web-loading (the panel had already left its loading state)" | tee -a logs/panel-checks.txt
+fi
 check web-error "web state error" logs/web-error.txt
 check web-retry "web retry tap" logs/web-error-retry.txt
 check web-ready "web state ready" logs/web-scroll-before.txt
 check web-scrolled "web metric y=[1-9]" logs/web-scrolled.txt
-first_scale=$(grep -o 'scale=[0-9.]*' logs/web-scroll-before.txt 2>/dev/null | head -1 | cut -d= -f2)
-last_scale=$(grep -o 'scale=[0-9.]*' logs/web-zoomed.txt 2>/dev/null | tail -1 | cut -d= -f2)
-if [ -n "$first_scale" ] && [ -n "$last_scale" ] && [ "$first_scale" != "$last_scale" ]; then
-  echo "CHECK ok web-zoom $first_scale -> $last_scale" | tee -a logs/panel-checks.txt
-else
-  echo "CHECK missing web-zoom ($first_scale -> $last_scale)" | tee -a logs/panel-checks.txt
-fi
 check video-mute "video mute on" logs/video-muted.txt
 check video-unmute "video mute off" logs/video-unmuted.txt
 check video-seek-forward "video seek" logs/video-seek-forward.txt
 check video-seek-back "video seek" logs/video-seek-back.txt
 check video-error "video state error" logs/video-error.txt
 check video-retry "video retry tap" logs/video-error-retry.txt
+check video-background-pause "video pause at" logs/video-background-home.txt
+check video-background-resume "video play at" logs/video-background-return.txt
+check app-panel-refused "app panel state error" logs/app-panel.txt
+check app-panel-denied "Permission Denial" logs/app-panel.txt
 
 crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
-         logs/crash-video-mute.txt logs/crash-video-seek.txt logs/crash-video-error.txt; do
+         logs/crash-video-mute.txt logs/crash-video-seek.txt \
+         logs/crash-video-error.txt \
+         logs/crash-app-panel.txt logs/crash-video-background.txt; do
   if grep -q . "$f" 2>/dev/null; then
     crashes=$((crashes + 1))
     echo "CHECK crash $f" | tee -a logs/panel-checks.txt

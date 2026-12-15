@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var overlay: OverlayView
     private lateinit var previewView: PreviewView
     private lateinit var panelContent: PanelContentView
+    private lateinit var addressBar: AddressBarView
     private var sensorManager: SensorManager? = null
     private var baseAzimuth: Float? = null
     private var sceneName: String? = null
@@ -187,6 +188,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 this.scene = this.scene.copy(envMenu = false)
             }
         }
+        addressBar = AddressBarView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
+        }
         panelContent = PanelContentView(this).apply {
             layoutParams = FrameLayout.LayoutParams(1, 1)
             visibility = View.GONE
@@ -199,9 +204,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(overlay)
         // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
         // clear of it, which leaves the handle, the bracket and the pill on the overlay for dragging.
+        root.addView(addressBar)
         root.addView(panelContent)
         root.addView(videoContent)
         setContentView(root)
+        // Set after the views exist: the address bar is told every address the page reaches, so it
+        // follows a link the user taps as well as a tab the user picks.
+        panelContent.onUrlChanged = { url ->
+            addressBar.show(url, overlay.scene.chrome.id == "light-bar")
+        }
         // The first sync in openWebPanel can run before the overlay has a width, so the page is
         // hidden then. The overlay's first layout, and every later one, brings it back.
         overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncPanelContent() }
@@ -329,7 +340,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ?: visible.lastOrNull { it.kind == WindowKind.WEB }
             val clip = desktop.focused()?.takeIf { it.kind == WindowKind.VIDEO }
                 ?: visible.lastOrNull { it.kind == WindowKind.VIDEO }
-            placeContent(panelContent, page?.let { chrome.contentRect(it) }, "window page", 1f, 1f)
+            val pageRect = page?.let { chrome.contentRect(it) }
+            if (pageRect != null) {
+                // The address bar takes a band off the top of the content rectangle and the page
+                // gets the rest, which is the order the reference's browser window shows: tabs,
+                // address, page.
+                val bar = Frame2(
+                    pageRect.left + 4f, pageRect.top + 4f,
+                    pageRect.right - 4f, pageRect.top + 4f + ADDRESS_H
+                )
+                placeContent(addressBar, bar, "address bar", 0f, 0f)
+                placeContent(panelContent, Frame2(pageRect.left, bar.bottom + 2f, pageRect.right, pageRect.bottom), "window page", 1f, 1f)
+                addressBar.show(page?.contentUrl ?: "", chrome.id == "light-bar")
+            } else {
+                addressBar.visibility = View.GONE
+                placeContent(panelContent, null, "window page", 1f, 1f)
+            }
             placeContent(videoContent, clip?.let { chrome.contentRect(it) }, "window clip", 1f, 1f)
             return
         }
@@ -816,11 +842,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        if (::videoContent.isInitialized) videoContent.resumeAfterBackground()
+        if (::panelContent.isInitialized) panelContent.resumeAfterBackground()
     }
 
     override fun onPause() {
         super.onPause()
         sensorManager?.unregisterListener(this)
+        // A clip or a page that keeps playing after the user leaves the interface is audio he cannot
+        // see or stop, on a phone that goes into a pocket. Both are picked up again on the way back.
+        if (::videoContent.isInitialized) videoContent.pauseForBackground()
+        if (::panelContent.isInitialized) panelContent.pauseForBackground()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -876,6 +908,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     companion object {
         private const val TAG = "InstinctAR"
         private const val VIDEO_ASSET = "media/clip-demo.mp4"
+        /** Height of the address band at the top of a browser window's content rectangle. */
+        private const val ADDRESS_H = 30f
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
         const val EXTRA_URL = "url"

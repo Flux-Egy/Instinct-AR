@@ -93,3 +93,42 @@ sleep 2
 shot windows-light-closed
 logs windows-light-closed
 stop
+
+echo "== the browser window's tab strip and address bar =="
+# Light chrome: a 30 tall title bar, then the 26 tall tab strip, then the address band and the page.
+# The browser window is 500 x 285 at (288, 560), so its frame is x 38..538, y 417..702, the strip is
+# y 447..473, and three equal 86 wide tabs start at x 49: centres 92, 182, 272, plus at 330.
+launch windows-light
+shot strip-before
+logs strip-before
+adb shell input tap 182 460 || true
+sleep 5
+shot strip-second-tab
+adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-second-tab.txt 2>&1 || true
+adb shell input tap 330 460 || true
+sleep 4
+shot strip-new-tab
+adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-new-tab.txt 2>&1 || true
+# With four tabs the strip is full, so the fourth tab's close cross sits at x 396 on the same row.
+adb shell input tap 396 460 || true
+sleep 3
+shot strip-tab-closed
+adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-tab-closed.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-strips.txt 2>&1 || true
+stop
+
+echo "== the media window's control bar =="
+launch windows-light
+# The clip window is 296 x 232 at (168, 230), so its frame is x 20..316, y 114..346 and the control
+# bar is the 30 tall band at its bottom: rewind at 43, play or pause at 73, forward at 103, mute at 133.
+shot controlbar-before
+adb shell input tap 73 331 || true
+sleep 3
+shot controlbar-paused
+adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-paused.txt 2>&1 || true
+adb shell input tap 133 331 || true
+sleep 2
+shot controlbar-muted
+adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-muted.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-controlbar.txt 2>&1 || true
+stop
