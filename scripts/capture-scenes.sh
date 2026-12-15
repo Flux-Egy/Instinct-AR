@@ -365,6 +365,92 @@ adb logcat -d -b crash > logs/crash-persist.txt 2>&1 || true
 adb logcat -d > logs/logcat-persist.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== a press is shown before the finger lifts =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-press.txt 2>&1 || true
+sleep 6
+# Hold the palm button down and capture while it is still held. A tap that has landed has to look
+# like it landed, and the only moment that can be seen is between down and up.
+adb shell input motionevent DOWN 150 690 || true
+sleep 1
+adb exec-out screencap -p > screenshots/press-feedback.png || true
+adb shell input motionevent UP 150 690 || true
+sleep 2
+adb exec-out screencap -p > screenshots/press-released.png || true
+adb logcat -d -s InstinctTouch | grep -E "target=palm" > logs/press-feedback.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-press.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a control answers at the edge of its 48 dp box =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-targets.txt 2>&1 || true
+sleep 6
+# The فتح لوحة pill is painted 30 px tall, centred at y 570. 23 px below its centre is outside the
+# paint and inside the 48 dp box, which is the room a fingertip actually needs.
+adb shell input tap 420 593 || true
+sleep 3
+adb exec-out screencap -p > screenshots/target-open-panel-edge.png || true
+adb logcat -d -s InstinctTouch | grep -E "target=pill:open" > logs/target-pill-edge.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/target-content.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-targets.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a panel drags from its whole grip band =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-grip.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/grip-before.png || true
+# The grip is painted 6 px above the panel's bottom edge, y 589 on the default rectangle. Its band
+# runs from 571 to 619, so this drag starts 23 px below the paint where the old 14 px tolerance
+# missed and the panel could not be picked up.
+adb shell input swipe 340 612 340 512 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/grip-dragged.png || true
+adb logcat -d -s InstinctTouch > logs/touch-grip.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/content-grip.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-grip.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a panel resizes from a corner grip that sits under the page =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-corner.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/corner-before.png || true
+# The bracket's 48 dp box is 524..572 x 571..619. This start point is also inside the page's own
+# rectangle (32..544 x 269..581), so only the routing that hands chrome to the overlay can deliver
+# it: the page used to swallow the whole corner.
+adb shell input swipe 530 575 470 520 500 || true
+sleep 2
+adb exec-out screencap -p > screenshots/corner-resized.png || true
+adb logcat -d -s InstinctTouch > logs/touch-corner.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/content-corner.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-corner.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== a page scrolls inside its panel and the panel stays put =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webscroll > logs/launch-scroll.txt 2>&1 || true
+sleep 7
+adb exec-out screencap -p > screenshots/scroll-before.png || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-before.txt 2>&1 || true
+# A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
+# and the panel's rectangle must be the same before and after.
+adb shell input swipe 288 500 288 330 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/scroll-after.png || true
+adb logcat -d -s InstinctWeb | grep "page scroll" > logs/page-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
+bash scripts/capture-panels.sh
+
 echo "== screenshots =="
 ls -la screenshots
 exit 0
