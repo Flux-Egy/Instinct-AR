@@ -207,8 +207,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         // the overlay's hit test. Without this, a window you are not looking at could only be brought
         // forward by its pill or its tabs, which is not what a tap on a window means. The press is
         // reported and not consumed, so the page still scrolls and the clip still scrubs.
-        panelContent.setOnTouchListener { _, event -> noteContentPress(event, panelContent, ::pageWindow); false }
-        videoContent.setOnTouchListener { _, event -> noteContentPress(event, videoContent, ::clipWindow); false }
+        panelContent.setOnTouchListener { _, event -> noteContentPress(event, panelContent, ::pageWindow) }
+        videoContent.setOnTouchListener { _, event -> noteContentPress(event, videoContent, ::clipWindow) }
         root.addView(previewView)
         root.addView(overlay)
         // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
@@ -327,6 +327,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    /** True while the rest of a gesture that only raised a window is being swallowed. */
+    private var swallowContentGesture = false
+
     /** The window a page view belongs to, so a press on the page can raise it. */
     private fun pageWindow(): Window? {
         val desktop = overlay.scene.desktop ?: return null
@@ -348,14 +351,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      * It is a listener rather than part of the hit test because the view that receives the finger is a
      * real Android view over the overlay, and the overlay never hears about that press.
      */
-    private fun noteContentPress(event: MotionEvent, view: View, owner: () -> Window?) {
-        if (event.actionMasked != MotionEvent.ACTION_DOWN) return
-        if (view.visibility != View.VISIBLE) return
-        val window = owner() ?: return
-        val desktop = overlay.scene.desktop ?: return
-        if (desktop.isFocused(window.id)) return
-        overlay.scene = overlay.scene.copy(desktop = desktop.raise(window.id))
-        Log.i(TAG, "window raise ${window.id}")
+    private fun noteContentPress(event: MotionEvent, view: View, owner: () -> Window?): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (view.visibility != View.VISIBLE) return false
+                val window = owner() ?: return false
+                val desktop = overlay.scene.desktop ?: return false
+                if (desktop.isFocused(window.id)) {
+                    // The window is already the one being used, so the press belongs to the page.
+                    swallowContentGesture = false
+                    return false
+                }
+                // The first press on a window that is not the focused one raises it and stops there.
+                // Passing it on as well would follow whatever link happened to be under the finger,
+                // which is the click-through a desktop avoids by consuming the first click.
+                overlay.scene = overlay.scene.copy(desktop = desktop.raise(window.id))
+                swallowContentGesture = true
+                Log.i(TAG, "window raise ${window.id} consumed=true")
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val swallow = swallowContentGesture
+                swallowContentGesture = false
+                return swallow
+            }
+            else -> return swallowContentGesture
+        }
     }
 
     /** Opens a real web page inside a floating panel over the room. */

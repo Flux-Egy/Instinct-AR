@@ -34,13 +34,32 @@ echo "== two windows: bring the one behind forward, then drag the one in front =
 launch windows-two
 shot windows-two
 logs windows-two-before
-# A tap on the clip brings it forward. The finger lands on the clip's own content view rather than on
-# the overlay, so the press is sent raw and the proof is the raise the activity logs for it.
+# A press on a window that is not the focused one raises it and stops there: it must not also reach
+# the page or the clip under the finger, which is the click-through a desktop avoids by consuming the
+# first click. The finger lands on the clip's own content view rather than on the overlay, so the
+# press is sent raw and the proof is the line the activity logs for it.
 tap_raw 250 310
 sleep 2
 shot windows-two-raised
 logs windows-two-raised
-need logs/windows-two-raised.txt "window raise win-clip" "a tap on the clip did not bring it forward"
+need logs/windows-two-raised.txt "window raise win-clip consumed=true" "a press on the clip did not raise it and swallow itself"
+
+# And the other half of the rule: with the clip focused, a press on the browser's page behind it
+# raises the browser and still must not reach the page. A page that received it would start loading,
+# so the count of web-state lines is the proof that it did not.
+adb logcat -d -s InstinctWeb > logs/window-page-raise-before.txt 2>&1 || true
+tap_raw 288 650
+sleep 3
+shot windows-two-page-raise
+logs windows-two-page-raise
+adb logcat -d -s InstinctWeb > logs/window-page-raise-after.txt 2>&1 || true
+need logs/windows-two-page-raise.txt "window raise win-browser consumed=true" "a press on the page behind did not raise its window and swallow itself"
+before=$(grep -c "web state" logs/window-page-raise-before.txt || true)
+after=$(grep -c "web state" logs/window-page-raise-after.txt || true)
+if [ "$after" -gt "$before" ]; then
+  echo "the raising press reached the page: web state lines went from $before to $after" >&2
+  exit 1
+fi
 stop
 
 launch windows-two

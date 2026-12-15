@@ -129,6 +129,16 @@ not mean every control was tested.
 - A video panel's grip and its scrubber each own a band: the grip above the panel's bottom edge, the
   scrubber below it. They do not overlap, so neither one can be hit when the other was meant.
 
+## A press on a window that is not in use
+
+- A page or a clip covers its window's whole content rectangle with a real Android view, so the
+  overlay's hit test never sees a finger on it. The first press on such a window raises it and is
+  swallowed: it does not also reach the page or the clip under the finger, which is what stops a tap
+  meant to bring a window forward from following whatever link was under it. A press on the window
+  that is already in use goes straight to the page, so scrolling and scrubbing are unaffected.
+- Both halves are checked on the emulator: the raise is a log line that says `consumed=true`, and the
+  page behind is required to produce no new `web state` line from the same press.
+
 ## Dead ends that were closed
 
 - The environment menu used to be a dead end: the only way out was to pick an environment. A tap
