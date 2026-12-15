@@ -349,6 +349,7 @@ class OverlayView(context: Context) : View(context) {
             scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
         }
         drawnScene = effective
+        logLauncherTiles(effective)
         painter.paint(
             AndroidCanvas(canvas, context.assets, apps, backdrop),
             effective,
@@ -459,6 +460,29 @@ class OverlayView(context: Context) : View(context) {
             }
         }
         return true
+    }
+
+    /** The launcher page and alpha already written down, so the tiles are logged once per state. */
+    private var loggedLauncher: String? = null
+
+    /**
+     * Writes down where each launcher tile was drawn, by id, for the same reason the strip geometry is
+     * written down: a run then taps the numbers the app used instead of numbers typed into a script,
+     * and a tile that moved cannot turn into a tap that quietly misses.
+     */
+    private fun logLauncherTiles(scene: Scene) {
+        val launcher = scene.launcher ?: return
+        val key = "${launcher.pageIndex}:${launcher.alpha}:${launcher.tiles?.size ?: -1}"
+        if (key == loggedLauncher) return
+        loggedLauncher = key
+        val page = launcher.tiles?.let { LauncherPage(it) }
+            ?: LauncherCatalog.pages[launcher.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
+        val slots = Gestures.launcherSlots(page.tiles.size)
+        val text = page.tiles.mapIndexed { index, tile ->
+            val slot = slots.getOrNull(index) ?: return@mapIndexed ""
+            "$index:${tile.id}:${slot.first.toInt()},${slot.second.toInt()}"
+        }.filter { it.isNotEmpty() }.joinToString(" ")
+        Log.i(tag, "launcher tiles $text alpha=${launcher.alpha} page=${launcher.pageIndex}")
     }
 
     /** Runs the control that was released. False means the release was not an action after all. */

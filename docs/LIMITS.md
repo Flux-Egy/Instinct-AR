@@ -22,6 +22,29 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 - Whether third-party sites are playable is UNKNOWN; only their pages are seen.
 - Latency, frame rate and heat are never measured in the reference.
 
+## What a green run proves
+
+A green run means the steps in `scripts/capture-scenes.sh`, `scripts/capture-windows.sh`,
+`scripts/capture-panels.sh` and `scripts/release-check.sh` did what they say, on an emulator. It does
+not mean every control was tested.
+
+- A step proves only the thing it asserts. Every input is checked at the moment it is sent: the
+  coordinates have to be numbers, adb has to accept the tap, and the press has to show up in the
+  touch log on a target. Where a control has a log line of its own, the step also requires that line,
+  and a step that filters a log into a file requires the file to be non-empty. Everything outside
+  those checks is unproven, however the screenshot looks.
+- Controls with no step are not covered by the run at all. There is no sweep of the interface: the
+  list of steps in those four files is the whole list of what has been tried.
+- Taps that a real Android view owns (a page inside a window, the video surface, the app picker
+  dialog) are sent with the `_raw` helpers. The overlay never sees them, so the touch log cannot
+  prove them; their only evidence is the line the app itself logs, and where there is no such line
+  the step is not proof of anything.
+- A green run is a run of the debug build on an emulator, plus one launch of the signed stable
+  build. It is not a device test: a real phone, a real finger, real camera frames and a real viewer
+  are outside it. See Hardware above.
+- The captures are still images. Motion, animation smoothness, latency and frame rate are not
+  measured anywhere, and a picture of a control that looks right says nothing about how it feels.
+
 ## Panel content
 
 - A web panel shows a real page in a real WebView above the painted frame. The page is inset from

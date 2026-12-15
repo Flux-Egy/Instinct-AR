@@ -41,22 +41,34 @@ echo "== tap the browser tile and capture the panel it opens =="
 adb logcat -c || true
 adb shell am force-stop ar.instinct.ar
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
-sleep 5
-# Third action pill فتح لوحة opens a real page in a panel. Pills: three 132 wide with 12 gaps,
-# centred, so the third spans x 354..486 at y 570; its centre is (420, 570).
-tap 488 224
-sleep 1
-tap 420 570
+sleep 8
+# The browser tile is tapped where the app logged it, not where a comment remembered it. The tiles sit
+# at y 370 and y 470, so the (488, 224) this step used before was empty space: it opened nothing, and
+# the pill tap that followed was doing all the work. One tap now, on the tile, and the step has to
+# show the window it opened.
+adb logcat -d -s InstinctAR | grep "launcher tiles" | tail -1 > logs/launcher-tiles.txt
+need_nonempty logs/launcher-tiles.txt "launcher-tiles"
+browser=$(sed -E 's/.*browser:([0-9]+),([0-9]+).*/\1,\2/' logs/launcher-tiles.txt)
+tapxy "$browser"
 sleep 2
 shot webpanel-tap-early
 sleep 7
 shot webpanel-tap
+adb logcat -d -s InstinctAR InstinctWeb > logs/webpanel-tap.txt 2>&1 || true
+need logs/webpanel-tap.txt "window open" "the browser tile did not open a window"
 adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
 adb logcat -d > logs/logcat-tap.txt 2>&1 || true
-# Swipe to the next launcher page.
+# Swipe to the next launcher page. The window opened above is closed first, so this swipe starts on
+# the launcher rather than on a page: without that the swipe proved nothing about paging.
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-swipe.txt 2>&1 || true
+sleep 8
 swipe_free 430 370 140 370 300
 sleep 2
 shot launcher-swipe
+adb logcat -d -s InstinctAR InstinctTouch > logs/launcher-swipe.txt 2>&1 || true
+need logs/launcher-swipe.txt "page=1" "the swipe did not turn the launcher to the next page"
 adb shell am force-stop ar.instinct.ar
 
 # Environment menu, then select the first slot.
@@ -74,7 +86,7 @@ adb shell am force-stop ar.instinct.ar
 # Persistence: add the first app in the picker, force stop, relaunch, and read the stored list.
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-addapps.txt 2>&1 || true
 sleep 5
-tap 288 200
+tap_raw 288 200
 sleep 2
 adb shell run-as ar.instinct.ar cat /data/data/ar.instinct.ar/shared_prefs/instinct_ar_launcher.xml > logs/prefs-before-restart.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
