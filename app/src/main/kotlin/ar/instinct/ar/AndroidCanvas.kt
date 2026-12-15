@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import ar.instinct.core.Canvas2D
 import ar.instinct.core.Equirect
+import ar.instinct.core.Projection
 import ar.instinct.core.TextAlign
 import ar.instinct.core.TextWeight
 
@@ -29,6 +30,7 @@ class AndroidCanvas(
 ) : Canvas2D {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val windowMatrix = android.graphics.Matrix()
     private val rect = RectF()
     private val path = Path()
     private val stack = ArrayDeque<Int>()
@@ -245,6 +247,19 @@ class AndroidCanvas(
     private fun typefaceFor(weight: TextWeight): Typeface =
         if (weight == TextWeight.MEDIUM) Typeface.create("sans-serif-medium", Typeface.NORMAL)
         else Typeface.DEFAULT
+
+    override fun pushWindowTransform(left: Float, top: Float, width: Float, height: Float, tiltDeg: Float): Boolean {
+        if (tiltDeg == 0f) return false
+        val quad = Projection.quad(left, top, width, height, tiltDeg)
+        val src = floatArrayOf(left, top, left + width, top, left + width, top + height, left, top + height)
+        windowMatrix.reset()
+        // Four corners to four corners is exactly the homography the projection describes, and it is
+        // the same plane the tap travels back through in Projection.toWindow.
+        if (!windowMatrix.setPolyToPoly(src, 0, quad, 0, 4)) return false
+        canvas.save()
+        canvas.concat(windowMatrix)
+        return true
+    }
 
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return

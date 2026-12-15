@@ -594,10 +594,109 @@ echo "anchor check exit=$anchor_fail" >> logs/anchor-check.txt
 adb logcat -d -b crash > logs/crash-anchor.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== a window stands in the room: a real page inside a turned window =="
+: > logs/window-tilt.txt
+tilt_fail=0
+for yaw in 0 15 -15; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw "$yaw" > logs/launch-windows-$yaw.txt 2>&1 || true
+  sleep 8
+  adb exec-out screencap -p > "screenshots/window-tilt-$yaw.png" || true
+  adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window" >> logs/window-tilt.txt 2>&1 || true
+done
+adb logcat -d -b crash > logs/crash-window-tilt.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+# The window leans, so the page inside it has to lean with it and stay inside its own frame.
+python3 - logs/window-tilt.txt > logs/window-tilt-check.txt 2>&1 <<'PY'
+import math, re, sys
+
+# An independent implementation of the projection, on purpose: a check that called the same code it
+# is checking would agree with any bug.
+RATIO = 1.9
+
+
+def quad(left, top, width, height, tilt):
+    d = RATIO * width
+    cx = left + width / 2.0
+    cy = top + height / 2.0
+    s = math.sin(math.radians(tilt))
+    c = math.cos(math.radians(tilt))
+    out = []
+    for u, v in ((0, 0), (width, 0), (width, height), (0, height)):
+        uc = u - width / 2.0
+        vc = v - height / 2.0
+        depth = d - uc * s
+        out.append((cx + d * uc * c / depth, cy + d * vc / depth))
+    return out
+
+
+def inside(poly, p):
+    sign = None
+    for i in range(len(poly)):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % len(poly)]
+        cross = (x2 - x1) * (p[1] - y1) - (y2 - y1) * (p[0] - x1)
+        if abs(cross) < 1e-6:
+            continue
+        if sign is None:
+            sign = cross > 0
+        elif (cross > 0) != sign:
+            return False
+    return True
+
+
+frames = []
+placed = None
+tilt = None
+for line in open(sys.argv[1]).read().splitlines():
+    m = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", line)
+    if m:
+        frames.append((float(m.group(1)),) + tuple(int(m.group(i)) for i in range(2, 11)))
+    p = re.search(r"window page (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
+    if p:
+        placed = tuple(int(p.group(i)) for i in range(1, 5))
+    t = re.search(r"tilt window=\S+ angle=(-?[\d.]+)", line)
+    if t:
+        tilt = float(t.group(1))
+
+if not frames or not placed or tilt is None:
+    print(f"missing anchor, placement or tilt line (frames={len(frames)}, placed={placed}, tilt={tilt})")
+    raise SystemExit(1)
+
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
+w, h, px, py = placed
+window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
+content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
+print(f"yaw {yaw} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} placed {w}x{h} at {px},{py}")
+print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in window_quad))
+turned = abs(yaw - (-15.0)) < 0.5
+moved = frames[0][1] - wl < -100
+placed_right = px == cl + inset and py == ct + inset
+contained = all(inside(window_quad, p) for p in content_corners)
+if not turned:
+    print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected -15)")
+elif not moved:
+    print(f"MISMATCH: the window did not move with the room ({wl} at -15 degrees, {frames[0][1]} at 0)")
+elif not placed_right:
+    print(f"MISMATCH: the page is at {px},{py} but its content rect is {cl},{ct} with an inset of {inset}")
+elif not contained:
+    print("MISMATCH: the page left the window it belongs to")
+else:
+    print("the page leans with its window and stays inside it")
+raise SystemExit(0 if (turned and moved and placed_right and contained) else 1)
+PY
+tilt_fail=$?
+echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
+
 echo "== screenshots =="
 ls -la screenshots
 if [ "$anchor_fail" != "0" ]; then
   echo "the page did not follow its frame"
+  exit 1
+fi
+if [ "${tilt_fail:-0}" != "0" ]; then
+  echo "the page did not lean with its window"
   exit 1
 fi
 exit 0

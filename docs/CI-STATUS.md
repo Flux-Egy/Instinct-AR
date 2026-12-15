@@ -171,6 +171,14 @@ passthrough on a real phone. See `docs/LIMITS.md`.
 | All ten environment slots | the menu is opened and each slot tapped in turn | `room-menu.png`, `room-slot-0.png` … `room-slot-9.png`, `logs/env-slots.txt` |
 | A panel stays in the room as the head turns | `--es yaw 0/10/-10/30` with a real page open | `anchor-yaw-0.png` … `anchor-yaw-30.png`, `logs/anchor.txt`, `logs/anchor-check.txt` |
 
+| A window stands in the room | `--es scene windows --es yaw 0/15/-15` with a real page inside | `window-tilt-0.png`, `window-tilt-15.png`, `window-tilt--15.png`, `logs/window-tilt.txt`, `logs/window-tilt-check.txt` |
+| The page leans with its window | the check below, on the same run | `logs/window-tilt-check.txt` |
+
+The window check fails the run unless the scene turned, the window moved with the room, the page was
+placed on the content rect its chrome carved, and every corner of that content rect projects inside
+the window's own quad. The projection in the check is written again in Python rather than called
+from the app, so a bug in the app's projection cannot agree with itself.
+
 The anchoring step is checked, not just captured: `logs/anchor-check.txt` fails the run when the
 scene did not turn to the requested angle, or when the page is not four pixels inside the frame the
 room moved. `--es yaw <degrees>` is a capture aid; the live app always follows the rotation sensor,

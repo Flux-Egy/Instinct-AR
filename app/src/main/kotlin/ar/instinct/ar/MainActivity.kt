@@ -42,6 +42,7 @@ import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
+import ar.instinct.core.Projection
 import ar.instinct.core.Scene
 import ar.instinct.core.Spec
 import ar.instinct.core.ChromeTokens
@@ -376,6 +377,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val clipRect = clip?.let { chrome.contentRect(it) }
             placeContent(panelContent, pageRect, "window page", 1f, 1f)
             placeContent(videoContent, clipRect, "window clip", 1f, 1f)
+            applyTilt(panelContent, page)
+            applyTilt(videoContent, clip)
             logAnchor(scene, page?.let { Frame2(it.left, it.top, it.right, it.bottom) }, pageRect, 1f)
             return
         }
@@ -412,6 +415,26 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (line == lastAnchorLine) return
         lastAnchorLine = line
         Log.i(TAG, line)
+    }
+
+    /**
+     * Turns a real page or clip onto its window's plane. The chrome is projected through the same angle
+     * in the painter, so the page and its frame stay one surface instead of the page lying flat while
+     * the frame leans.
+     */
+    private fun applyTilt(view: View, window: Window?) {
+        val scale = if (overlay.width == 0) 1f else overlay.width / Spec.REF_W
+        val tilt = window?.tiltDeg ?: 0f
+        if (tilt == 0f) {
+            view.rotationY = 0f
+            view.cameraDistance = 1280f * resources.displayMetrics.density
+            return
+        }
+        // The projection puts the eye Projection.distance() window widths away, so the view's camera
+        // has to sit at the same distance in device pixels, or the page leans differently from its frame.
+        view.cameraDistance = Projection.distance(window!!.width) * scale
+        view.rotationY = -tilt
+        Log.i(TAG, "tilt window=${window.id} angle=$tilt cameraDistance=${view.cameraDistance.toInt()}")
     }
 
     /** Puts a real content view exactly over the rectangle the painter drew for it. */
@@ -694,6 +717,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             height = rect[3],
             shape = shape,
             appId = identity,
+            // Every window the app opens stands in the room at the reference's angle.
+            tiltDeg = Spec.WINDOW_TILT_DEG,
             contentUrl = url,
             tabs = if (kind == WindowKind.WEB) listOf("جوجل", "الأخبار", "فيديو") else emptyList(),
             controlBar = kind == WindowKind.VIDEO

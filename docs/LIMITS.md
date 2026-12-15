@@ -36,6 +36,20 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   it reads as nearer than the wall behind it. There is no depth sensor, so walking toward a panel
   changes neither its size nor its place.
 
+## How a window stands in the room
+
+- A window is turned 12 degrees away from the viewer about its own centre, with the eye 1.9 window
+  widths away (`Spec.WINDOW_TILT_DEG`, `Projection`). The near edge reads about 6 percent taller than
+  the far one. Twenty degrees would be closer to the clips but bends a line of text visibly on a
+  6-inch screen, so 12 is the largest angle that keeps text straight at arm's length.
+- The turn is a homography over the window's plane, not a 3D scene: there is no depth, so a window
+  does not change size when the phone moves closer, and two windows never occlude each other by depth.
+- The desktop preview cannot draw a perspective (Java2D's transform is affine), so the preview shows
+  windows flat. The tilt is only visible in device captures.
+- The page or clip inside a window is a real view turned by the same angle about its own centre. Its
+  centre is the content rect's centre, not the window's, so the two lean together to within a pixel
+  or two at the edges rather than exactly.
+
 ## Panel content
 
 - A web panel shows a real page in a real WebView above the painted frame. The page is inset from

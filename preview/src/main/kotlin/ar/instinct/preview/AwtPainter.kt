@@ -188,6 +188,11 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         return true
     }
 
+    override fun pushWindowTransform(left: Float, top: Float, width: Float, height: Float, tiltDeg: Float): Boolean =
+        // AffineTransform cannot express a perspective divide. The preview is a layout aid, so it draws
+        // the flat window and leaves the tilt to the device captures.
+        false
+
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return
         val dstW = dr - dl
