@@ -237,6 +237,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 .show()
             return
         }
+        // Icons for a hundred apps take a moment; warm the cache off the main thread first.
+        Thread {
+            installed.forEach { apps.icon(it.packageName) }
+        }.start()
+
         val pinned = addedApps.packages().toMutableList()
         val list = android.widget.ListView(this)
         val adapter = object : android.widget.BaseAdapter() {

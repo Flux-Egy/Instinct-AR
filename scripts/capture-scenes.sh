@@ -11,6 +11,8 @@ adb shell wm size 576x1024
 adb shell wm density 160
 # Android shows a one-time "Viewing full screen" card over immersive apps; it eats the first tap.
 adb shell settings put secure immersive_mode_confirmations confirmed || true
+# System dialogs (including an emulator ANR card) must not sit over a capture.
+adb shell settings put global anr_show_background 0 || true
 
 echo "== plain launch, logcat capture =="
 adb logcat -c || true
@@ -26,6 +28,7 @@ for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud
   adb logcat -c || true
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$scene" > "logs/launch-$scene.txt" 2>&1 || true
   sleep 6
+  adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
   adb exec-out screencap -p > "screenshots/$scene.png" || true
   adb logcat -d -b crash > "logs/crash-$scene.txt" 2>&1 || true
   adb shell am force-stop ar.instinct.ar

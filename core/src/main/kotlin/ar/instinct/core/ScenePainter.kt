@@ -282,13 +282,16 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
             if (packageName != null || tile.glyph == TileGlyph.GAME_DARK || tile.glyph == TileGlyph.GAME_PUZZLE) {
                 val labelTop = y + Spec.ICON_D / 2f + Spec.ICON_LABEL_GAP
                 val half = Spec.ICON_PITCH_X / 2f - 2f
-                c.save()
-                c.clipRoundRect(x - half, labelTop - 2f, x + half, labelTop + Spec.ICON_LABEL + 6f, 2f)
-                c.text(
-                    tile.label, x, labelTop + Spec.ICON_LABEL * 0.82f, Spec.ICON_LABEL,
-                    alphaOf(Palette.GLYPH, a), TextAlign.CENTER
-                )
-                c.restore()
+                val text = fittedLabel(c, tile.label, half * 2f)
+                if (text.isNotEmpty()) {
+                    c.save()
+                    c.clipRoundRect(x - half, labelTop - 2f, x + half, labelTop + Spec.ICON_LABEL + 6f, 2f)
+                    c.text(
+                        text, x, labelTop + Spec.ICON_LABEL * 0.82f, Spec.ICON_LABEL,
+                        alphaOf(Palette.GLYPH, a), TextAlign.CENTER
+                    )
+                    c.restore()
+                }
             }
         }
 
@@ -319,6 +322,22 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         } else {
             gridGlyph(c, palm.cx, palm.cy, alpha)
         }
+    }
+
+    /**
+     * A tile label has one column of width [maxWidth] to live in. Real app names are longer than
+     * that, so the name is shortened with an ellipsis rather than allowed to run into its neighbour.
+     */
+    private fun fittedLabel(c: Canvas2D, label: String, maxWidth: Float): String {
+        if (label.isEmpty()) return label
+        if (c.measureText(label, Spec.ICON_LABEL) <= maxWidth) return label
+        var end = label.length - 1
+        while (end > 1) {
+            val candidate = label.substring(0, end).trimEnd() + "\u2026"
+            if (c.measureText(candidate, Spec.ICON_LABEL) <= maxWidth) return candidate
+            end--
+        }
+        return ""
     }
 
     private fun listGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float) {
