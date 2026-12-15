@@ -2,7 +2,8 @@ name: android
 
 on:
   push:
-    branches: [main]
+    # Feature branches run CI on their own pushes, so a branch agent never has to dispatch by hand.
+    branches: [main, 'feat/**']
   workflow_dispatch:
 
 jobs:
