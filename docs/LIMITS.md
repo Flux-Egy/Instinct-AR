@@ -22,6 +22,14 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 - Whether third-party sites are playable is UNKNOWN; only their pages are seen.
 - Latency, frame rate and heat are never measured in the reference.
 
+## Panel content
+
+- A web panel shows a real page in a real WebView above the painted frame. The page is inset from
+  the panel edges so the drag handle, the corner bracket and the control pill stay on the overlay
+  and remain draggable; a drag started inside that inset area reaches the page, not the frame.
+- The panel body is only transparent where the page sits. Captures taken before the page paints show
+  an empty frame; that is a timing artefact of the capture, not a missing panel.
+
 ## This environment
 
 - No Android device or emulator with hardware acceleration here, so on-device gates stay open.

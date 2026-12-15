@@ -60,6 +60,8 @@ class OverlayView(context: Context) : View(context) {
     private var dragStartY = 0f
     private var dragStartCenterX = 0f
     private var dragStartCenterY = 0f
+    private var dragStartLeft = 0f
+    private var dragStartTop = 0f
     private var dragStartWidth = 0f
     private var dragStartHeight = 0f
 
@@ -136,6 +138,8 @@ class OverlayView(context: Context) : View(context) {
         dragStartY = y
         dragStartCenterX = focused.centerX
         dragStartCenterY = focused.centerY
+        dragStartLeft = focused.left
+        dragStartTop = focused.top
         dragStartWidth = focused.width
         dragStartHeight = focused.height
     }
@@ -160,9 +164,18 @@ class OverlayView(context: Context) : View(context) {
                     panel.copy(centerX = cx, centerY = cy)
                 }
                 Drag.RESIZE -> {
-                    val w = (dragStartWidth + dx).coerceAtLeast(Spec.MIN_PANEL_W)
-                    val h = (dragStartHeight + dy).coerceAtLeast(Spec.MIN_PANEL_H)
-                    panel.copy(width = w, height = h)
+                    // The corner under the finger moves and the opposite corner stays put, which is
+                    // what a corner handle means. Growing around the centre moved both edges at once.
+                    val maxW = (Spec.REF_W - dragStartLeft - 6f).coerceAtLeast(Spec.MIN_PANEL_W)
+                    val maxH = (Spec.REF_H - dragStartTop - 6f).coerceAtLeast(Spec.MIN_PANEL_H)
+                    val w = (dragStartWidth + dx).coerceIn(Spec.MIN_PANEL_W, maxW)
+                    val h = (dragStartHeight + dy).coerceIn(Spec.MIN_PANEL_H, maxH)
+                    panel.copy(
+                        width = w,
+                        height = h,
+                        centerX = dragStartLeft + w / 2f,
+                        centerY = dragStartTop + h / 2f
+                    )
                 }
                 Drag.NONE -> panel
             }

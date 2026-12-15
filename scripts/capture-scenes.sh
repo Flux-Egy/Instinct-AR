@@ -90,6 +90,7 @@ adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-drag.txt 2>&1 || true
 sleep 6
 adb exec-out screencap -p > screenshots/panel-before-drag.png || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/content.txt 2>&1 || true
 adb shell input swipe 288 589 288 500 300 || true
 sleep 2
 echo "pid after move: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
@@ -106,6 +107,7 @@ sleep 2
 echo "pid after resize: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
 adb exec-out screencap -p > screenshots/panel-resized.png || true
 adb logcat -d -s InstinctTouch > logs/touch-resize.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/content-resized.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-resize.txt 2>&1 || true
 adb logcat -d > logs/logcat-resize.txt 2>&1 || true
 

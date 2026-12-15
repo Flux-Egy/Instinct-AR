@@ -137,6 +137,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
+            this.onPanelGeometryChanged = { syncPanelContent() }
             this.onEnvironmentSelected = { id ->
                 // The room slot means the live camera, not a panorama.
                 this.environment = if (id == "room") null else id
@@ -148,9 +149,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             visibility = View.GONE
         }
         root.addView(previewView)
-        root.addView(panelContent)
         root.addView(overlay)
+        // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
+        // clear of it, which leaves the handle, the bracket and the pill on the overlay for dragging.
+        root.addView(panelContent)
         setContentView(root)
+        // The first sync in openWebPanel can run before the overlay has a width, so the page is
+        // hidden then. The overlay's first layout, and every later one, brings it back.
+        overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncPanelContent() }
         Log.i(TAG, "startup: views attached")
 
         if (envName != null) {
@@ -216,20 +222,26 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /** Keeps the real content view on top of the panel the painter draws, including the yaw shift. */
     private fun syncPanelContent() {
-        val panel = overlay.drawnScene.panels.firstOrNull { it.contentUrl != null }
+        // Read the view's own scene: drawnScene is only filled in on the first draw, so reading it
+        // here hid the page every time this ran before that draw.
+        val panel = overlay.scene.panels.firstOrNull { it.contentUrl != null }
         if (panel == null || overlay.width == 0) {
             panelContent.visibility = View.GONE
             return
         }
         val scale = overlay.width / Spec.REF_W
-        val params = FrameLayout.LayoutParams(
-            (panel.width * scale).toInt(),
-            (panel.height * scale).toInt()
-        )
-        params.leftMargin = (panel.left * scale).toInt()
-        params.topMargin = (panel.top * scale).toInt()
+        val sideInset = (4f * scale).toInt()
+        val bottomInset = (14f * scale).toInt()
+        val width = (panel.width * scale).toInt() - sideInset * 2
+        val height = (panel.height * scale).toInt() - sideInset - bottomInset
+        val left = (panel.left * scale).toInt() + sideInset
+        val top = (panel.top * scale).toInt() + sideInset
+        val params = FrameLayout.LayoutParams(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        params.leftMargin = left
+        params.topMargin = top
         panelContent.layoutParams = params
         panelContent.visibility = View.VISIBLE
+        Log.i(TAG, "panel content ${width}x$height at $left,$top")
     }
 
     /** Lists the apps on the device so the user can put his own into the launcher. */
