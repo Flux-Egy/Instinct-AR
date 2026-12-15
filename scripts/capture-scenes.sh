@@ -614,7 +614,8 @@ tap 216 988
 sleep 2
 shot taskbar-raised
 adb logcat -d -s InstinctTouch | grep -E "target=taskbar|taskbar raise|window raise" > logs/taskbar.txt 2>&1 || true
-need logs/taskbar.txt "taskbar" "a tap on a taskbar slot did not name a taskbar slot"
+need logs/taskbar.txt "taskbar raise win-browser" "a tap on a taskbar slot did not bring its window forward"
+need logs/taskbar.txt "window raise win-browser" "the taskbar slot raised nothing"
 adb logcat -d -b crash > logs/crash-taskbar.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
