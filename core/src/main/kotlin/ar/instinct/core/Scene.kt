@@ -113,21 +113,25 @@ object LauncherCatalog {
 
 enum class EnvGlyph { PHOTO, FILM, FRAME }
 
-data class EnvOption(val id: String, val label: String, val glyph: EnvGlyph)
+/**
+ * One slot in the environment menu. [panorama] is the asset the slot draws its thumbnail from; the
+ * two slots that have no panorama (the dark cinema and the live room) keep a drawn glyph.
+ */
+data class EnvOption(val id: String, val label: String, val glyph: EnvGlyph, val panorama: String? = null)
 
 /** Labels and order from 03 00:34. */
 object Environments {
     val options = listOf(
-        EnvOption("beach", "شاطئ", EnvGlyph.PHOTO),
+        EnvOption("beach", "شاطئ", EnvGlyph.PHOTO, panorama = "beach"),
         EnvOption("cinema", "سينما مظلمة", EnvGlyph.FILM),
         EnvOption("room", "الغرفة", EnvGlyph.FRAME),
-        EnvOption("lounge", "صالة فخمة", EnvGlyph.PHOTO),
-        EnvOption("stars", "ليلة النجوم", EnvGlyph.PHOTO),
-        EnvOption("lake", "بحيرة", EnvGlyph.PHOTO),
-        EnvOption("night-forest", "غابة الليل", EnvGlyph.PHOTO),
-        EnvOption("desert", "صحراء", EnvGlyph.PHOTO),
-        EnvOption("snow", "ثلج", EnvGlyph.PHOTO),
-        EnvOption("day-forest", "غابة النهار", EnvGlyph.PHOTO)
+        EnvOption("lounge", "صالة فخمة", EnvGlyph.PHOTO, panorama = "lounge"),
+        EnvOption("stars", "ليلة النجوم", EnvGlyph.PHOTO, panorama = "stars"),
+        EnvOption("lake", "بحيرة", EnvGlyph.PHOTO, panorama = "lake"),
+        EnvOption("night-forest", "غابة الليل", EnvGlyph.PHOTO, panorama = "night-forest"),
+        EnvOption("desert", "صحراء", EnvGlyph.PHOTO, panorama = "desert"),
+        EnvOption("snow", "ثلج", EnvGlyph.PHOTO, panorama = "snow"),
+        EnvOption("day-forest", "غابة النهار", EnvGlyph.PHOTO, panorama = "day-forest")
     )
 
     fun indexOf(id: String): Int = options.indexOfFirst { it.id == id }.coerceAtLeast(0)

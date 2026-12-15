@@ -5,24 +5,26 @@ package ar.instinct.core
  * Values are ARGB ints so both the Android canvas and the desktop preview use the same numbers.
  */
 object Palette {
-    const val CHROME_FILL = 0x8C141416.toInt()
-    const val CHROME_FILL_STRONG = 0xB3141416.toInt()
-    const val CHROME_FILL_SOFT = 0x66141416
+    // Chrome is a smoked, slightly cool near-black. The hue is deliberately flat: a tinted chrome
+    // picks up the room's colour and every pill reads a different shade on a different wall.
+    const val CHROME_FILL = 0xB8121317.toInt()
+    const val CHROME_FILL_STRONG = 0xE00D0E11.toInt()
+    const val CHROME_FILL_SOFT = 0x80131418
     const val GLYPH = 0xFFFFFFFF.toInt()
-    const val GLYPH_DIM = 0xD9FFFFFF.toInt()
+    const val GLYPH_DIM = 0xB3FFFFFF.toInt()
     const val ACCENT = 0xFF2F7BFF.toInt()
     const val BAR_IDLE = 0xFFFFFFFF.toInt()
-    const val GRAB_TINT = 0x99FF8FA3.toInt()
-    const val DANGER = 0xFFFF3B30.toInt()
+    const val GRAB_TINT = 0xFFFF8FA3.toInt()
+    const val DANGER = 0xFFFF453A.toInt()
     const val CONTENT_WHITE = 0xFFFFFFFF.toInt()
-    const val CONTENT_EDGE = 0x33FFFFFF
+    const val CONTENT_EDGE = 0x2EFFFFFF
     const val SELECTION = 0xFFFFFFFF.toInt()
-    const val HUD_FILL = 0xA62A2A2E.toInt()
-    const val HUD_FILL_STRONG = 0xCC1E1E22.toInt()
+    const val HUD_FILL = 0xB3141418.toInt()
+    const val HUD_FILL_STRONG = 0xD90C0D10.toInt()
     const val OVERLAY = 0xE6FFFFFF.toInt()
     const val OVERLAY_SOFT = 0x66FFFFFF
     const val BLACK = 0xFF000000.toInt()
-    const val UNFOCUSED_SCRIM = 0x1A000000
+    const val UNFOCUSED_SCRIM = 0x14000000
 }
 
 enum class TextAlign { LEFT, CENTER, RIGHT }
@@ -42,6 +44,8 @@ interface Canvas2D {
     fun fillCircle(cx: Float, cy: Float, radius: Float, color: Int)
     fun strokeCircle(cx: Float, cy: Float, radius: Float, color: Int, width: Float)
     fun fillPie(cx: Float, cy: Float, radius: Float, startDeg: Float, sweepDeg: Float, color: Int)
+    /** A stroked arc, drawn clockwise from [startDeg]. Used for speaker waves and the reload ring. */
+    fun strokeArc(cx: Float, cy: Float, radius: Float, startDeg: Float, sweepDeg: Float, color: Int, width: Float)
     fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float)
     fun polyline(points: FloatArray, color: Int, width: Float)
     fun fillPolygon(points: FloatArray, color: Int)
@@ -54,8 +58,16 @@ interface Canvas2D {
     fun fillRoundRectGradient(l: Float, t: Float, r: Float, b: Float, radius: Float, topColor: Int, bottomColor: Int)
     /** Fills a rectangle with a left-to-right two-colour gradient, used for the panel curvature shading. */
     fun fillRectGradientH(l: Float, t: Float, r: Float, b: Float, leftColor: Int, rightColor: Int)
-    fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign)
-    fun measureText(s: String, sizePx: Float): Float
+    fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign, weight: TextWeight = TextWeight.REGULAR)
+    fun measureText(s: String, sizePx: Float, weight: TextWeight = TextWeight.REGULAR): Float
+
+    /**
+     * The vertical extent of the ink this string actually draws, relative to the baseline: [0] is
+     * negative (above the baseline) and [1] is positive (below it). Used to centre a label on its
+     * box by its ink instead of by a fudge factor, which is what keeps Arabic labels from sitting
+     * low in a pill or drifting under a thumbnail.
+     */
+    fun textInk(s: String, sizePx: Float, weight: TextWeight = TextWeight.REGULAR): FloatArray
 }
 
 /**
@@ -85,7 +97,7 @@ object Spec {
     const val BRACKET_ARM = 26f
     const val BRACKET_STROKE = 2f
     /** How dark the panel shading gets at its vertical edges, i.e. how strongly it reads as curved. */
-    const val CURVATURE_SHADE = 0.34f
+    const val CURVATURE_SHADE = 0.18f
 
     // Launcher
     const val TOP_PILL_W = 120f
@@ -119,7 +131,7 @@ object Spec {
 
     // Environment menu
     const val ENV_THUMB = 55f
-    const val ENV_PITCH = 66f
+    const val ENV_PITCH = 72f
     const val ENV_PILL_W = 120f
     const val ENV_PILL_H = 34f
     const val ENV_LABEL = 17f
