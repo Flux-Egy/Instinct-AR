@@ -93,3 +93,57 @@ sleep 2
 shot windows-light-closed
 logs windows-light-closed
 stop
+
+echo "== the browser window's tab strip and address bar =="
+# The taps below use the coordinates the app itself logged, not numbers copied from a comment: a tab
+# that moved would otherwise be a tap that quietly missed, which is exactly what happened on the
+# first attempt at this step.
+launch windows-light
+shot strip-before
+logs strip-before
+strip=$(grep -o "strip win-browser tabs .*" logs/strip-before.txt | tail -1)
+tab2=$(echo "$strip" | sed -E 's/.*[ ]1:([0-9]+),([0-9]+).*/,/')
+plus=$(echo "$strip" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+echo "strip before: $strip" > logs/strip-coords.txt
+echo "tab2=$tab2 plus=$plus" >> logs/strip-coords.txt
+adb shell input tap ${tab2%,*} ${tab2#*,} || true
+sleep 5
+shot strip-second-tab
+logs strip-second-tab
+strip2=$(grep -o "strip win-browser tabs .*" logs/strip-second-tab.txt | tail -1)
+plus2=$(echo "$strip2" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+echo "strip after the second tab: $strip2" >> logs/strip-coords.txt
+adb shell input tap ${plus2%,*} ${plus2#*,} || true
+sleep 4
+shot strip-new-tab
+logs strip-new-tab
+strip3=$(grep -o "strip win-browser tabs .*" logs/strip-new-tab.txt | tail -1)
+cross3=$(echo "$strip3" | sed -E 's/.*cross ([0-9]+),([0-9]+).*/,/')
+echo "strip after the plus: $strip3" >> logs/strip-coords.txt
+adb shell input tap ${cross3%,*} ${cross3#*,} || true
+sleep 3
+shot strip-tab-closed
+logs strip-tab-closed
+echo "strip after the close: $(grep -o 'strip win-browser tabs .*' logs/strip-tab-closed.txt | tail -1)" >> logs/strip-coords.txt
+adb logcat -d -b crash > logs/crash-strips.txt 2>&1 || true
+stop
+
+echo "== the media window's control bar =="
+launch windows-light
+shot controlbar-before
+logs controlbar-before
+ctl=$(grep -o "control win-clip glyphs .*" logs/controlbar-before.txt | tail -1)
+play=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+2)}')
+mute=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+4)}')
+echo "control bar: $ctl" > logs/controlbar-coords.txt
+echo "play=$play mute=$mute" >> logs/controlbar-coords.txt
+adb shell input tap ${play%,*} ${play#*,} || true
+sleep 3
+shot controlbar-paused
+adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-paused.txt 2>&1 || true
+adb shell input tap ${mute%,*} ${mute#*,} || true
+sleep 2
+shot controlbar-muted
+adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-muted.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-controlbar.txt 2>&1 || true
+stop

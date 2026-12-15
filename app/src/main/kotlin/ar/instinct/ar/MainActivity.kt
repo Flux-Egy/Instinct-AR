@@ -40,6 +40,7 @@ import ar.instinct.core.ChromeTokens
 import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
 import ar.instinct.core.WindowShape
+import ar.instinct.core.WindowStrips
 
 /**
  * Single activity. Modes:
@@ -54,10 +55,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var overlay: OverlayView
     private lateinit var previewView: PreviewView
     private lateinit var panelContent: PanelContentView
+    private lateinit var addressBar: AddressBarView
     private var sensorManager: SensorManager? = null
     private var baseAzimuth: Float? = null
     private var sceneName: String? = null
     private var envName: String? = null
+    /** Capture aids: a page, a clip or a package to open, so CI can drive the failure paths too. */
+    private var urlArg: String? = null
+    private var assetArg: String? = null
+    private var packageArg: String? = null
 
     private lateinit var apps: AppRepository
     private lateinit var addedApps: AddedApps
@@ -130,6 +136,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         sceneName = intent?.getStringExtra(EXTRA_SCENE)
         envName = intent?.getStringExtra(EXTRA_ENV)
+        urlArg = intent?.getStringExtra(EXTRA_URL)
+        assetArg = intent?.getStringExtra(EXTRA_ASSET)
+        packageArg = intent?.getStringExtra(EXTRA_PKG)
 
         Log.i(TAG, "startup: repositories")
         apps = AppRepository(this)
@@ -157,6 +166,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onOpenPanel = { openWindow(WindowKind.WEB, url = "https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onWindowAction = { window, icon -> handleWindowAction(window, icon) }
+            this.onWindowTab = { window, index -> selectTab(window, index) }
+            this.onWindowTabClose = { window, index -> closeTab(window, index) }
+            this.onWindowTrack = { window, fraction ->
+                Log.i(TAG, "track seek ${(fraction * 100).toInt()}% on ${window.id}")
+                videoContent.seekToFraction(fraction)
+            }
             this.onWindowClose = { window -> closeWindow(window) }
             this.onExitRequested = { finish() }
             this.onPanelScrub = { _, fraction ->
@@ -173,6 +188,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 this.scene = this.scene.copy(envMenu = false)
             }
         }
+        addressBar = AddressBarView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
+        }
         panelContent = PanelContentView(this).apply {
             layoutParams = FrameLayout.LayoutParams(1, 1)
             visibility = View.GONE
@@ -185,9 +204,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(overlay)
         // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
         // clear of it, which leaves the handle, the bracket and the pill on the overlay for dragging.
+        root.addView(addressBar)
         root.addView(panelContent)
         root.addView(videoContent)
         setContentView(root)
+        // Set after the views exist: the address bar is told every address the page reaches, so it
+        // follows a link the user taps as well as a tab the user picks.
+        panelContent.onUrlChanged = { url ->
+            addressBar.show(url, overlay.scene.chrome.id == "light-bar")
+        }
         // The first sync in openWebPanel can run before the overlay has a width, so the page is
         // hidden then. The overlay's first layout, and every later one, brings it back.
         overlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncPanelContent() }
@@ -208,15 +233,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
 
         if (sceneName == "webpanel") {
-            // Capture aid: open a real page in a panel so CI can screenshot live content.
+            // Capture aid: open a real page in a panel so CI can screenshot live content. The URL
+            // extra lets CI reach the loading and error states on purpose.
             overlay.scene = Fixtures.launcher
-            overlay.post { openWebPanel("https://example.com") }
+            overlay.post { openWebPanel(urlArg ?: "https://example.com") }
         }
 
         if (sceneName == "videopanel") {
-            // Capture aid: a panel playing the clip that ships with the app.
+            // Capture aid: a panel playing the clip that ships with the app. The asset extra lets
+            // CI reach the panel's own failure state on purpose.
             overlay.scene = Fixtures.launcher
-            overlay.post { openVideoPanel(VIDEO_ASSET) }
+            overlay.post { openVideoPanel(assetArg ?: VIDEO_ASSET) }
         }
 
         if (sceneName == "addapps") {
@@ -313,7 +340,22 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 ?: visible.lastOrNull { it.kind == WindowKind.WEB }
             val clip = desktop.focused()?.takeIf { it.kind == WindowKind.VIDEO }
                 ?: visible.lastOrNull { it.kind == WindowKind.VIDEO }
-            placeContent(panelContent, page?.let { chrome.contentRect(it) }, "window page", 1f, 1f)
+            val pageRect = page?.let { chrome.contentRect(it) }
+            if (pageRect != null) {
+                // The address bar takes a band off the top of the content rectangle and the page
+                // gets the rest, which is the order the reference's browser window shows: tabs,
+                // address, page.
+                val bar = Frame2(
+                    pageRect.left + 4f, pageRect.top + 4f,
+                    pageRect.right - 4f, pageRect.top + 4f + ADDRESS_H
+                )
+                placeContent(addressBar, bar, "address bar", 0f, 0f)
+                placeContent(panelContent, Frame2(pageRect.left, bar.bottom + 2f, pageRect.right, pageRect.bottom), "window page", 1f, 1f)
+                addressBar.show(page?.contentUrl ?: "", chrome.id == "light-bar")
+            } else {
+                addressBar.visibility = View.GONE
+                placeContent(panelContent, null, "window page", 1f, 1f)
+            }
             placeContent(videoContent, clip?.let { chrome.contentRect(it) }, "window clip", 1f, 1f)
             return
         }
@@ -591,6 +633,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         )
         overlay.scene = overlay.scene.copy(desktop = desktop.open(window), panels = emptyList(), launcher = null)
         Log.i(TAG, "window open $id ${rect[2].toInt()}x${rect[3].toInt()} at ${(rect[0] + shift).toInt()},${(rect[1] + shift).toInt()}")
+        logStripGeometry(window)
         if (url != null) panelContent.show(url)
         if (asset != null) startClip(asset, id)
         overlay.post { syncPanelContent() }
@@ -628,6 +671,111 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = overlay.scene.copy(desktop = next)
         }
         syncPanelContent()
+    }
+
+    /**
+     * Writes down where the strips drew their controls, so a run taps the numbers the app actually
+     * used rather than numbers copied from a comment. A tab that moved is a tap that would have
+     * missed, and this is how that cannot happen quietly.
+     */
+    private fun logStripGeometry(window: Window) {
+        val chrome = overlay.scene.chrome
+        val slot = chrome.topSlotRect(window)
+        if (slot != null) {
+            val boxes = WindowStrips.tabs(window, slot)
+            val tabs = boxes.joinToString(" ") { "${it.index}:${it.frame.centerX.toInt()},${it.frame.centerY.toInt()}" }
+            val plus = WindowStrips.newTabFrame(window, slot)
+                ?.let { "${it.centerX.toInt()},${it.centerY.toInt()}" } ?: "none"
+            val cross = boxes.firstOrNull { it.selected }
+                ?.let { "${(it.frame.right - 9f).toInt()},${it.frame.centerY.toInt()}" } ?: "none"
+            Log.i(TAG, "strip ${window.id} tabs $tabs plus $plus cross $cross")
+        }
+        val bar = chrome.bottomSlotRect(window)
+        if (bar != null) {
+            val glyphs = WindowStrips.controlGlyphs(window)
+            val centers = glyphs.indices.joinToString(" ") { index ->
+                val (x, y) = WindowStrips.controlGlyphCenter(bar, index)
+                "${x.toInt()},${y.toInt()}"
+            }
+            val track = WindowStrips.trackFrame(window, bar)
+            Log.i(TAG, "control ${window.id} glyphs $centers track ${track.left.toInt()},${track.centerY.toInt()}")
+        }
+    }
+
+    /** The page each tab of a browser window stands for, in tab order. */
+    private val tabPages = HashMap<String, MutableList<String>>()
+
+    /** Pages a browser window's tabs open to when the window is made. */
+    private val tabDefaults = listOf(
+        "https://www.google.com",
+        "https://www.bbc.com/arabic",
+        "https://www.youtube.com"
+    )
+
+    private fun pagesOf(window: Window): MutableList<String> {
+        val existing = tabPages[window.id]
+        if (existing != null && existing.size == window.tabs.size) return existing
+        val fresh = ArrayList<String>(window.tabs.size)
+        window.tabs.indices.forEach { index ->
+            fresh.add(
+                if (index == 0) window.contentUrl ?: tabDefaults.first()
+                else tabDefaults.getOrElse(index) { tabDefaults.first() }
+            )
+        }
+        tabPages[window.id] = fresh
+        return fresh
+    }
+
+    /**
+     * A tap on a tab shows that tab's page. The new-tab control adds one at the end and selects it,
+     * so a tap never lands on a tab that does nothing.
+     */
+    private fun selectTab(window: Window, index: Int) {
+        val desktop = overlay.scene.desktop ?: return
+        val pages = pagesOf(window)
+        if (index == WindowStrips.NEW_TAB_INDEX) {
+            val url = tabDefaults.first()
+            pages.add(url)
+            val next = window.copy(
+                tabs = window.tabs + "تبويب ${window.tabs.size + 1}",
+                selectedTab = window.tabs.size,
+                contentUrl = url
+            )
+            overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+            panelContent.show(url)
+            syncPanelContent()
+            Log.i(TAG, "tab open total=${next.tabs.size} on ${window.id}")
+            logStripGeometry(next)
+            return
+        }
+        val url = pages.getOrNull(index) ?: return
+        val next = window.copy(selectedTab = index, contentUrl = url)
+        overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+        panelContent.show(url)
+        syncPanelContent()
+        Log.i(TAG, "tab select $index $url on ${window.id}")
+        logStripGeometry(next)
+    }
+
+    /** The cross on the selected tab closes it; closing the last tab closes the window. */
+    private fun closeTab(window: Window, index: Int) {
+        val desktop = overlay.scene.desktop ?: return
+        if (window.tabs.size <= 1) {
+            Log.i(TAG, "tab close last on ${window.id}")
+            closeWindow(window)
+            return
+        }
+        if (index !in window.tabs.indices) return
+        val pages = pagesOf(window)
+        pages.removeAt(index)
+        val labels = window.tabs.toMutableList().also { it.removeAt(index) }
+        val nextSelected = window.selectedTab.coerceIn(0, labels.size - 1)
+        val next = window.copy(tabs = labels, selectedTab = nextSelected, contentUrl = pages[nextSelected])
+        overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+        panelContent.show(pages[nextSelected])
+        syncPanelContent()
+        Log.i(TAG, "tab close $index remaining=${labels.size} on ${window.id}")
+        logStripGeometry(next)
     }
 
     /** Runs a glyph from a window's floating pill. */
@@ -727,11 +875,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        if (::videoContent.isInitialized) videoContent.resumeAfterBackground()
+        if (::panelContent.isInitialized) panelContent.resumeAfterBackground()
     }
 
     override fun onPause() {
         super.onPause()
         sensorManager?.unregisterListener(this)
+        // A clip or a page that keeps playing after the user leaves the interface is audio he cannot
+        // see or stop, on a phone that goes into a pocket. Both are picked up again on the way back.
+        if (::videoContent.isInitialized) videoContent.pauseForBackground()
+        if (::panelContent.isInitialized) panelContent.pauseForBackground()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -787,7 +941,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     companion object {
         private const val TAG = "InstinctAR"
         private const val VIDEO_ASSET = "media/clip-demo.mp4"
+        /** Height of the address band at the top of a browser window's content rectangle. */
+        private const val ADDRESS_H = 30f
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
+        const val EXTRA_URL = "url"
+        const val EXTRA_ASSET = "asset"
+        const val EXTRA_PKG = "pkg"
     }
 }
