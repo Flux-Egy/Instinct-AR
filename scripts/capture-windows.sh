@@ -10,6 +10,7 @@ mkdir -p screenshots logs
 
 launch() {
   adb logcat -c || true
+  adb shell settings put secure immersive_mode_confirmations confirmed >/dev/null 2>&1 || true
   adb shell am force-stop ar.instinct.ar
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$1" > "logs/windows-launch-$1.txt" 2>&1 || true
   sleep 6

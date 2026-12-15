@@ -14,6 +14,10 @@ set -uo pipefail
 adb install -r apk/*.apk || { echo "the debug APK did not install" >&2; exit 1; }
 adb shell wm size 576x1024
 adb shell wm density 160
+# The immersive "Viewing full screen" card sits over the top of the frame and eats taps there: a pill
+# at y 58 was under it and the press never reached the app. Confirmed here, before any script runs.
+adb shell settings put secure immersive_mode_confirmations confirmed || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 
 failed=0
 bash scripts/capture-windows.sh || failed=1

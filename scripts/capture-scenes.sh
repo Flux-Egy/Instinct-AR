@@ -512,7 +512,13 @@ for attempt in $(seq 1 20); do
   [ -s logs/scroll-rect-before.txt ] && break
   sleep 1
 done
-need_nonempty logs/scroll-rect-before.txt "scroll-rect-before"
+if [ ! -s logs/scroll-rect-before.txt ]; then
+  # Say what the app did instead of only that the line is missing.
+  adb logcat -d -s InstinctAR > logs/scroll-diag.txt 2>&1 || true
+  echo "the window never reported a placed page. Last app lines:" >&2
+  tail -20 logs/scroll-diag.txt >&2
+  exit 1
+fi
 # A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
 # and the window's content rectangle must be the same before and after.
 swipe_raw 288 650 288 500 400
