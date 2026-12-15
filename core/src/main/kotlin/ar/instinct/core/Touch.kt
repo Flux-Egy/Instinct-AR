@@ -81,6 +81,10 @@ data class TouchTarget(
         WINDOW_DRAG,
         WINDOW_CONTENT,
         WINDOW_BODY,
+        WINDOW_TAB,
+        WINDOW_TAB_CLOSE,
+        WINDOW_CONTROL,
+        WINDOW_TRACK,
         TASKBAR_SLOT
     }
 
@@ -93,11 +97,13 @@ data class TouchTarget(
 
     /** A segment is one glyph inside a pill: its width stays the glyph's cell, only its band grows. */
     val isSegment: Boolean
-        get() = kind == Kind.PANEL_PILL_GLYPH || kind == Kind.TOP_GLYPH || kind == Kind.WINDOW_GLYPH
+        get() = kind == Kind.PANEL_PILL_GLYPH || kind == Kind.TOP_GLYPH || kind == Kind.WINDOW_GLYPH ||
+            kind == Kind.WINDOW_CONTROL
 
     val isWindow: Boolean
         get() = kind == Kind.WINDOW_GLYPH || kind == Kind.WINDOW_CLOSE || kind == Kind.WINDOW_DRAG ||
-            kind == Kind.WINDOW_CONTENT || kind == Kind.WINDOW_BODY
+            kind == Kind.WINDOW_CONTENT || kind == Kind.WINDOW_BODY || kind == Kind.WINDOW_TAB ||
+            kind == Kind.WINDOW_TAB_CLOSE || kind == Kind.WINDOW_CONTROL || kind == Kind.WINDOW_TRACK
 
     fun contains(x: Float, y: Float): Boolean {
         val projected = space
@@ -159,6 +165,10 @@ object Touch {
     /** The window a window target belongs to, or null for a launcher or panel target. */
     fun windowIdOf(id: String): String? =
         if (id.startsWith("window:")) id.removePrefix("window:").substringBefore(':') else null
+
+    /** The tab a tab target stands for, or [WindowStrips.NEW_TAB_INDEX] for the new-tab control. */
+    fun tabIndexOf(id: String): Int? =
+        if (id.startsWith("window:")) id.substringAfterLast(':').toIntOrNull() else null
 
     /** The glyph a pill target stands for, on a window's pill or on a panel's. */
     fun pillIconOf(id: String): PillIcon? {
@@ -482,6 +492,41 @@ object Touch {
             add("window:${window.id}:drag", TouchTarget.Kind.WINDOW_DRAG, drag, dragBand, PRIORITY_HANDLE)
             add("window:${window.id}:content", TouchTarget.Kind.WINDOW_CONTENT, chrome.contentRect(window), chrome.contentRect(window), PRIORITY_CONTENT)
             add("window:${window.id}:body", TouchTarget.Kind.WINDOW_BODY, window.frame, window.frame, PRIORITY_BODY)
+            // The tab strip and the control bar are the window's own furniture. Each target takes its
+            // rectangle from the same strips the painter draws, and its band is the slot the chrome
+            // carves out of the window, so a tab can never be read as the title bar and a control
+            // never as the page under it.
+            chrome.topSlotRect(window)?.let { slot ->
+                WindowStrips.tabs(window, slot).forEach { tab ->
+                    add(
+                        "window:${window.id}:tab:${tab.index}", TouchTarget.Kind.WINDOW_TAB,
+                        tab.frame, slot, PRIORITY_CONTROL
+                    )
+                }
+                WindowStrips.tabCloseFrame(window, slot)?.let { cross ->
+                    add(
+                        "window:${window.id}:tabclose", TouchTarget.Kind.WINDOW_TAB_CLOSE,
+                        cross, slot, PRIORITY_CLOSE
+                    )
+                }
+            }
+            chrome.bottomSlotRect(window)?.let { bar ->
+                WindowStrips.controlGlyphs(window).forEachIndexed { index, icon ->
+                    val (gx, gy) = WindowStrips.controlGlyphCenter(bar, index)
+                    val halfW = ChromeTokens.PILL_PITCH / 2f
+                    add(
+                        "window:${window.id}:control:${icon.name}", TouchTarget.Kind.WINDOW_CONTROL,
+                        Frame2(gx - halfW, gy - ChromeTokens.PILL_H / 2f, gx + halfW, gy + ChromeTokens.PILL_H / 2f),
+                        bar, PRIORITY_SEGMENT, segment = true
+                    )
+                }
+                if (WindowStrips.controlGlyphs(window).isNotEmpty()) {
+                    add(
+                        "window:${window.id}:track", TouchTarget.Kind.WINDOW_TRACK,
+                        WindowStrips.trackFrame(window, bar), bar, PRIORITY_BODY
+                    )
+                }
+            }
         }
         val minimised = desktop.minimized()
         if (taskbar != null && minimised.isNotEmpty()) {

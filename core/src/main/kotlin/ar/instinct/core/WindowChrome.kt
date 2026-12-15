@@ -197,8 +197,10 @@ object DarkPillChrome : WindowChrome {
         if (!focused) {
             c.fillRoundRect(w.left, w.top, w.right, w.bottom, radius, Palette.UNFOCUSED_SCRIM)
         }
-        topSlotRect(w)?.let { drawTabStrip(c, w, it, Palette.GLYPH, Palette.GLYPH_DIM, alpha) }
-        bottomSlotRect(w)?.let { drawControlBar(c, it, Palette.GLYPH, alpha) }
+        topSlotRect(w)?.let {
+            WindowStrips.paintTabs(c, w, it, Palette.GLYPH, Palette.GLYPH_DIM, 0x33FFFFFF, alpha)
+        }
+        bottomSlotRect(w)?.let { WindowStrips.paintControlBar(c, w, it, Palette.GLYPH, alpha) }
         // The handle bar is the drag affordance, drawn inside the bottom edge as at 01 00:22.
         val hy = w.bottom - Spec.HANDLE_H
         c.fillRoundRect(
@@ -278,8 +280,13 @@ object LightBarChrome : WindowChrome {
             c.fillRoundRect(w.left, w.top, w.right, w.bottom, radius, 0x14000000)
         }
         drawTitle(c, w, alpha)
-        topSlotRect(w)?.let { drawTabStrip(c, w, it, ChromeTokens.LIGHT_INK, ChromeTokens.LIGHT_INK_DIM, alpha) }
-        bottomSlotRect(w)?.let { drawControlBar(c, it, ChromeTokens.LIGHT_INK, alpha) }
+        topSlotRect(w)?.let {
+            WindowStrips.paintTabs(
+                c, w, it, ChromeTokens.LIGHT_INK, ChromeTokens.LIGHT_INK_DIM,
+                ChromeTokens.LIGHT_SURFACE, alpha
+            )
+        }
+        bottomSlotRect(w)?.let { WindowStrips.paintControlBar(c, w, it, ChromeTokens.LIGHT_INK, alpha) }
         drawPill(c, w, glass)
     }
 
@@ -330,27 +337,3 @@ private fun alphaOf(color: Int, alpha: Float): Int {
     return (a.toInt() shl 24) or (color and 0x00FFFFFF)
 }
 
-private fun drawTabStrip(c: Canvas2D, w: Window, rect: Frame2, ink: Int, dimInk: Int, alpha: Float) {
-    var x = rect.left + ChromeTokens.TAB_PAD
-    val cy = rect.centerY
-    w.tabs.forEachIndexed { index, label ->
-        val selected = index == w.selectedTab
-        val size = ChromeTokens.TAB_TEXT
-        val width = c.measureText(label, size) + 16f
-        if (x + width > rect.right - ChromeTokens.TAB_PAD) return
-        if (selected) {
-            c.fillRoundRect(x, cy - 10f, x + width, cy + 10f, 8f, alphaOf(ink, 0.10f * alpha))
-        }
-        c.text(label, x + width / 2f, cy + size * 0.36f, size, alphaOf(if (selected) ink else dimInk, alpha), TextAlign.CENTER)
-        x += width + 6f
-    }
-}
-
-private fun drawControlBar(c: Canvas2D, rect: Frame2, ink: Int, alpha: Float) {
-    val cy = rect.centerY
-    val radius = 4f
-    for (i in 0 until 3) {
-        val cx = rect.left + 22f + i * 34f
-        c.fillCircle(cx, cy, radius, alphaOf(ink, 0.55f * alpha))
-    }
-}

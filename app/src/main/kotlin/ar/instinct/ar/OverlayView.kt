@@ -28,6 +28,7 @@ import ar.instinct.core.Spec
 import ar.instinct.core.Touch
 import ar.instinct.core.TouchTarget
 import ar.instinct.core.Window
+import ar.instinct.core.WindowStrips
 import ar.instinct.core.withYawDegrees
 
 /**
@@ -74,6 +75,12 @@ class OverlayView(context: Context) : View(context) {
 
     /** Fired when a glyph on a window's floating pill is tapped. */
     var onWindowAction: ((Window, PillIcon) -> Unit)? = null
+    /** Fired by a tap on a tab, with the tab's index or [WindowStrips.NEW_TAB_INDEX]. */
+    var onWindowTab: ((Window, Int) -> Unit)? = null
+    /** Fired by a tap on the close cross of the selected tab. */
+    var onWindowTabClose: ((Window, Int) -> Unit)? = null
+    /** Fired by a tap on the control bar's track, with the fraction of the clip it asks for. */
+    var onWindowTrack: ((Window, Float) -> Unit)? = null
 
     /** Fired by a window's close control, wherever the current chrome style draws it. */
     var onWindowClose: ((Window) -> Unit)? = null
@@ -434,6 +441,7 @@ class OverlayView(context: Context) : View(context) {
                     } else if (wasWindow && draggedId != null) {
                         // A press on the drag strip that never moved is a tap on the window.
                         drawnScene.desktop?.byId(draggedId)?.let { raiseWindow(it) }
+
                     }
                     return true
                 }

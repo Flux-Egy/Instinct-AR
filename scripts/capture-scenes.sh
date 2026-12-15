@@ -479,6 +479,26 @@ adb logcat -d -s InstinctAR | grep -E "panel content" > logs/content-corner.txt 
 adb logcat -d -b crash > logs/crash-corner.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== a page scrolls inside its panel and the panel stays put =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webscroll > logs/launch-scroll.txt 2>&1 || true
+sleep 7
+adb exec-out screencap -p > screenshots/scroll-before.png || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-before.txt 2>&1 || true
+# A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
+# and the panel's rectangle must be the same before and after.
+adb shell input swipe 288 500 288 330 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/scroll-after.png || true
+adb logcat -d -s InstinctWeb | grep "page scroll" > logs/page-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
+bash scripts/capture-panels.sh
+
 echo "== screenshots =="
 ls -la screenshots
 exit 0
