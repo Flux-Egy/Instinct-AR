@@ -132,6 +132,9 @@ echo "== crash buffers =="
 cat logs/crash.txt || true
 echo "== pick an app from the picker =="
 adb shell am force-stop ar.instinct.ar
+# Start from a clean list so the pick in this step is the only one that can be in the capture.
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-picker.txt 2>&1 || true
 sleep 7
