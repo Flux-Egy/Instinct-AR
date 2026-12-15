@@ -532,9 +532,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         WindowKind.WEB -> if (shape == WindowShape.TALL) {
             floatArrayOf(170f, 300f, ChromeTokens.TALL_W, ChromeTokens.TALL_H)
         } else {
-            floatArrayOf(288f, 560f, ChromeTokens.WIDE_W, ChromeTokens.WIDE_H)
+            floatArrayOf(288f, 600f, ChromeTokens.WIDE_W, ChromeTokens.WIDE_H)
         }
-        WindowKind.VIDEO -> floatArrayOf(168f, 230f, 296f, 232f)
+        // The clip sits well above the page window: with the clip's pill below it in the light
+        // chrome, the two chrome pieces read as one crowded block when the windows are 60 px apart.
+        WindowKind.VIDEO -> floatArrayOf(150f, 200f, 296f, 232f)
         WindowKind.APP -> if (shape == WindowShape.TALL) {
             floatArrayOf(170f, 300f, ChromeTokens.TALL_W, ChromeTokens.TALL_H)
         } else {
