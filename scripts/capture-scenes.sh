@@ -9,6 +9,8 @@ adb install -r apk/*.apk || exit 1
 adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb shell wm size 576x1024
 adb shell wm density 160
+# Android shows a one-time "Viewing full screen" card over immersive apps; it eats the first tap.
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 
 echo "== plain launch, logcat capture =="
 adb logcat -c || true
@@ -35,10 +37,15 @@ adb shell am force-stop ar.instinct.ar
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
 sleep 5
 # Launcher grid in the 576-wide reference frame: second row, second tile is the browser.
+adb shell input tap 488 224 || true
+sleep 1
 adb shell input tap 154 470 || true
-sleep 8
+sleep 2
+adb exec-out screencap -p > screenshots/webpanel-tap-early.png || true
+sleep 7
 adb exec-out screencap -p > screenshots/webpanel-tap.png || true
 adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
+adb logcat -d > logs/logcat-tap.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 for envslot in beach night-forest snow desert lounge stars lake dark-room day-forest; do
