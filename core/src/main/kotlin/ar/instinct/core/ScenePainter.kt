@@ -297,10 +297,11 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
 
         // Action pills
         val gap = 12f
-        val totalW = Spec.ACTION_PILL_W * 2f + gap
+        val totalW = Spec.ACTION_PILL_W * 3f + gap * 2f
         val startX = Spec.REF_W / 2f - totalW / 2f
         actionPill(c, startX, "خروج", a)
         actionPill(c, startX + Spec.ACTION_PILL_W + gap, "إضافة تطبيقات", a)
+        actionPill(c, startX + (Spec.ACTION_PILL_W + gap) * 2f, "فتح لوحة", a)
 
         // Page arrow
         chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)

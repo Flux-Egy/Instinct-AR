@@ -136,6 +136,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.userTiles = this@MainActivity.apps.launcherTiles(addedApps.packages())
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
+            this.onOpenPanel = { openWebPanel("https://www.google.com") }
         }
         panelContent = PanelContentView(this).apply {
             layoutParams = FrameLayout.LayoutParams(1, 1)

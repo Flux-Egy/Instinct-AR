@@ -92,11 +92,11 @@ object Spec {
     const val TOP_PILL_H = 29f
     const val TOP_PILL_Y = 258f
     const val ICON_D = 44f
-    const val ICON_PITCH_X = 66f
+    const val ICON_PITCH_X = 88f
     const val ICON_PITCH_Y = 100f
     const val ICON_ROW1_Y = 370f
     const val ICON_ROW2_Y = 470f
-    const val ICON_LABEL = 20f
+    const val ICON_LABEL = 18f
     const val ICON_LABEL_GAP = 12f
     const val ACTION_PILL_W = 132f
     const val ACTION_PILL_H = 30f

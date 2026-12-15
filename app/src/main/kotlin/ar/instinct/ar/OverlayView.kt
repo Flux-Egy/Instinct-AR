@@ -41,6 +41,9 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when a catalogue tile is tapped; the activity decides what it opens. */
     var onTileSelected: ((LauncherTile) -> Unit)? = null
 
+    /** Fired by the third action pill, which opens a real page in a panel. */
+    var onOpenPanel: (() -> Unit)? = null
+
     /** The scene as it was last drawn, including the yaw shift applied to panels. */
     var drawnScene: Scene = Scene()
         private set
@@ -178,20 +181,24 @@ class OverlayView(context: Context) : View(context) {
                 return true
             }
         }
-        // The arrange pill opens the app picker in this phase.
-        val totalW = Spec.ACTION_PILL_W * 2f + 10f
+        // Action pills: خروج, إضافة تطبيقات, فتح لوحة.
+        val gap = 12f
+        val totalW = Spec.ACTION_PILL_W * 3f + gap * 2f
         val startX = Spec.REF_W / 2f - totalW / 2f
-        val arrangeLeft = startX + Spec.ACTION_PILL_W + 10f
-        if (x >= arrangeLeft && x <= arrangeLeft + Spec.ACTION_PILL_W &&
-            kotlin.math.abs(y - Spec.ACTION_PILL_Y) <= Spec.ACTION_PILL_H
-        ) {
-            onArrangeRequested?.invoke()
+        val inRow = kotlin.math.abs(y - Spec.ACTION_PILL_Y) <= Spec.ACTION_PILL_H
+        if (inRow) {
+            val arrangeLeft = startX + Spec.ACTION_PILL_W + gap
+            val openLeft = startX + (Spec.ACTION_PILL_W + gap) * 2f
+            when {
+                x >= arrangeLeft && x <= arrangeLeft + Spec.ACTION_PILL_W -> onArrangeRequested?.invoke()
+                x >= openLeft && x <= openLeft + Spec.ACTION_PILL_W -> onOpenPanel?.invoke()
+            }
         }
         return true
     }
 
     companion object {
-        /** Nine tiles per page: five on the first row, four on the second. */
-        const val TILES_PER_PAGE = 9
+        /** Eight tiles per page: five on the first row, three on the second, wide enough for names. */
+        const val TILES_PER_PAGE = 8
     }
 }
