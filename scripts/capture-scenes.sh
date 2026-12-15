@@ -22,7 +22,7 @@ adb logcat -d > logs/logcat.txt 2>&1 || true
 adb exec-out screencap -p > screenshots/00-launch.png || true
 adb shell am force-stop ar.instinct.ar
 
-for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud vr webpanel; do
+for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud vr webpanel addapps; do
   adb logcat -c || true
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$scene" > "logs/launch-$scene.txt" 2>&1 || true
   sleep 6
@@ -47,6 +47,11 @@ sleep 7
 adb exec-out screencap -p > screenshots/webpanel-tap.png || true
 adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
 adb logcat -d > logs/logcat-tap.txt 2>&1 || true
+# Close the panel from its control pill (last glyph, x 352, y 241) and prove it closed.
+adb shell input tap 352 241 || true
+sleep 3
+adb exec-out screencap -p > screenshots/webpanel-closed.png || true
+adb logcat -d -b crash > logs/crash-close.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 for envslot in beach night-forest snow desert lounge stars lake dark-room day-forest; do

@@ -39,6 +39,26 @@ class AppRepository(private val context: Context) {
         return entries.sortedBy { it.label.lowercase() }
     }
 
+    /**
+     * The launcher's real content: one tile per installed launchable app, each carrying its package
+     * so the painter draws that app's own icon. Pinned packages come first in the order the user
+     * picked them, everything else follows alphabetically.
+     */
+    fun launcherTiles(pinned: List<String>): List<ar.instinct.core.LauncherTile> {
+        val entries = launchableApps()
+        val byPackage = entries.associateBy { it.packageName }
+        fun tile(entry: Entry) = ar.instinct.core.LauncherTile(
+            id = "app:${entry.packageName}",
+            label = entry.label,
+            glyph = ar.instinct.core.TileGlyph.CHAT,
+            fill = 0xFF2A2A2E.toInt(),
+            packageName = entry.packageName
+        )
+        val pinnedTiles = pinned.mapNotNull { byPackage[it] }.map(::tile)
+        val rest = entries.filterNot { it.packageName in pinned }.map(::tile)
+        return pinnedTiles + rest
+    }
+
     fun icon(packageName: String): Bitmap? {
         if (iconCache.containsKey(packageName)) return iconCache[packageName]
         val manager = context.packageManager

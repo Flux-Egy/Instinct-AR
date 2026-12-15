@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             )
             this.apps = this@MainActivity.apps
             this.backdrop = this@MainActivity.backdrop
-            this.userTiles = addedApps.tiles(this@MainActivity.apps)
+            this.userTiles = this@MainActivity.apps.launcherTiles(addedApps.packages())
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
         }
@@ -231,21 +231,62 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val installed = apps.launchableApps()
         if (installed.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("إضافة تطبيق")
-                .setMessage("مفيش تطبيقات ظاهرة على الجهاز.")
-                .setPositiveButton("تمام", null)
+                .setTitle("إضافة تطبيقات")
+                .setMessage("لا توجد تطبيقات متاحة على هذا الجهاز.")
+                .setPositiveButton("إغلاق", null)
                 .show()
             return
         }
-        val labels = installed.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("إضافة تطبيق للقائمة")
-            .setItems(labels) { _, index ->
-                addedApps.add(installed[index].packageName)
-                overlay.userTiles = addedApps.tiles(apps)
+        val pinned = addedApps.packages().toMutableList()
+        val list = android.widget.ListView(this)
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = installed.size
+            override fun getItem(position: Int) = installed[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup?): android.view.View {
+                val row = convertView as? android.widget.LinearLayout ?: android.widget.LinearLayout(this@MainActivity).apply {
+                    orientation = android.widget.LinearLayout.HORIZONTAL
+                    setPadding(36, 22, 36, 22)
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    addView(android.widget.ImageView(this@MainActivity).apply {
+                        layoutParams = android.widget.LinearLayout.LayoutParams(96, 96)
+                        id = 1
+                    })
+                    addView(android.widget.TextView(this@MainActivity).apply {
+                        id = 2
+                        textSize = 17f
+                        setTextColor(android.graphics.Color.WHITE)
+                        setPadding(28, 0, 0, 0)
+                    })
+                }
+                val entry = installed[position]
+                val icon = row.findViewById<android.widget.ImageView>(1)
+                val bitmap = apps.icon(entry.packageName)
+                if (bitmap != null) icon.setImageBitmap(bitmap) else icon.setImageDrawable(null)
+                val label = row.findViewById<android.widget.TextView>(2)
+                label.text = if (entry.packageName in pinned) "✓  ${entry.label}" else entry.label
+                return row
             }
-            .setNegativeButton("إلغاء", null)
-            .show()
+        }
+        list.adapter = adapter
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("إضافة تطبيقات")
+            .setView(list)
+            .setNegativeButton("إغلاق", null)
+            .create()
+        list.setOnItemClickListener { _, _, position, _ ->
+            val packageName = installed[position].packageName
+            if (packageName in pinned) {
+                addedApps.remove(packageName)
+                pinned.remove(packageName)
+            } else {
+                addedApps.add(packageName)
+                pinned.add(packageName)
+            }
+            overlay.userTiles = apps.launcherTiles(addedApps.packages())
+            adapter.notifyDataSetChanged()
+        }
+        dialog.show()
     }
 
     private fun requestCamera() {

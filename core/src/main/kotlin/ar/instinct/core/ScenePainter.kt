@@ -279,8 +279,16 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
                 c.fillCircle(x, y, Spec.ICON_D / 2f, alphaOf(tile.fill, a))
                 drawTileGlyph(c, tile.glyph, x, y, a, tile.glyphColor)
             }
-            if (tile.glyph == TileGlyph.GAME_DARK || tile.glyph == TileGlyph.GAME_PUZZLE) {
-                c.text(tile.label, x, y + Spec.ICON_D / 2f + Spec.ICON_LABEL_GAP, Spec.ICON_LABEL, alphaOf(Palette.GLYPH, a), TextAlign.CENTER)
+            if (packageName != null || tile.glyph == TileGlyph.GAME_DARK || tile.glyph == TileGlyph.GAME_PUZZLE) {
+                val labelTop = y + Spec.ICON_D / 2f + Spec.ICON_LABEL_GAP
+                val half = Spec.ICON_PITCH_X / 2f - 2f
+                c.save()
+                c.clipRoundRect(x - half, labelTop - 2f, x + half, labelTop + Spec.ICON_LABEL + 6f, 2f)
+                c.text(
+                    tile.label, x, labelTop + Spec.ICON_LABEL * 0.82f, Spec.ICON_LABEL,
+                    alphaOf(Palette.GLYPH, a), TextAlign.CENTER
+                )
+                c.restore()
             }
         }
 

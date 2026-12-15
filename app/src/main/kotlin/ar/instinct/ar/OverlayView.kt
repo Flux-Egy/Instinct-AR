@@ -83,13 +83,31 @@ class OverlayView(context: Context) : View(context) {
      */
     private fun rebuildLauncher() {
         val base = scene.launcher ?: return
-        val tiles = if (userTiles.isEmpty()) {
-            LauncherCatalog.pageOne.tiles
-        } else {
-            LauncherCatalog.pageOne.tiles + userTiles
+        if (userTiles.isEmpty()) {
+            // Nothing from the device yet: keep the built-in catalogue so a preview still renders.
+            val next = scene.copy(launcher = base.copy(tiles = null))
+            if (next != scene) scene = next
+            return
         }
-        val next = scene.copy(launcher = base.copy(tiles = tiles))
+        val pages = userTiles.chunked(TILES_PER_PAGE)
+        val index = base.pageIndex.coerceIn(0, pages.size - 1)
+        val next = scene.copy(launcher = base.copy(pageIndex = index, tiles = pages[index]))
         if (next != scene) scene = next
+    }
+
+    /** Swipe left and right to change launcher page. */
+    private fun changePage(direction: Int) {
+        val base = scene.launcher ?: return
+        val pages = maxOf(1, (userTiles.size + TILES_PER_PAGE - 1) / TILES_PER_PAGE)
+        val next = (base.pageIndex + direction).coerceIn(0, pages - 1)
+        if (next == base.pageIndex) return
+        rebuilding = true
+        try {
+            scene = scene.copy(launcher = base.copy(pageIndex = next))
+        } finally {
+            rebuilding = false
+        }
+        rebuildLauncher()
     }
 
     fun setYaw(degrees: Float) {
@@ -126,12 +144,27 @@ class OverlayView(context: Context) : View(context) {
         )
     }
 
+    private var downX = 0f
+    private var downY = 0f
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val scale0 = width.toFloat() / Spec.REF_W
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            downX = event.x / scale0
+            downY = event.y / scale0
+            return true
+        }
         if (event.action != MotionEvent.ACTION_UP) return true
         val scale = width.toFloat() / Spec.REF_W
         val x = event.x / scale
         val y = event.y / scale
         val launcher = effective.launcher ?: return true
+        val dxSwipe = x - downX
+        val dySwipe = y - downY
+        if (kotlin.math.abs(dxSwipe) > 60f && kotlin.math.abs(dxSwipe) > kotlin.math.abs(dySwipe) * 1.5f) {
+            changePage(if (dxSwipe < 0) 1 else -1)
+            return true
+        }
         val tiles = launcher.tiles ?: LauncherCatalog.pageOne.tiles
         val slots = Gestures.launcherSlots(tiles.size)
         val radius = Spec.ICON_D / 2f + 10f
@@ -155,5 +188,10 @@ class OverlayView(context: Context) : View(context) {
             onArrangeRequested?.invoke()
         }
         return true
+    }
+
+    companion object {
+        /** Nine tiles per page: five on the first row, four on the second. */
+        const val TILES_PER_PAGE = 9
     }
 }
