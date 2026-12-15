@@ -168,8 +168,8 @@ class OverlayView(context: Context) : View(context) {
         // Environment menu: tap a thumbnail to pick a slot.
         if (effective.envMenu) {
             Environments.options.forEachIndexed { index, option ->
-                val row = index / 3
-                val col = index % 3
+                val row = index / 5
+                val col = index % 5
                 val cx = Spec.ENV_LEFT + Spec.ENV_THUMB / 2f + col * Spec.ENV_PITCH
                 val cy = if (row == 0) Spec.ENV_ROW1_Y else Spec.ENV_ROW2_Y
                 val dx = x - cx

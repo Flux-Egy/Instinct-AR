@@ -502,8 +502,9 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         gridGlyph(c, pillL + 96f, pillT + Spec.ENV_PILL_H / 2f, 1f)
 
         Environments.options.forEachIndexed { index, option ->
-            val row = index / 3
-            val col = index % 3
+            // Five thumbnails per row, two rows: all ten slots fit without overlapping.
+            val row = index / 5
+            val col = index % 5
             val cx = Spec.ENV_LEFT + Spec.ENV_THUMB / 2f + col * Spec.ENV_PITCH
             val cy = if (row == 0) Spec.ENV_ROW1_Y else Spec.ENV_ROW2_Y
             val r = Spec.ENV_THUMB / 2f
