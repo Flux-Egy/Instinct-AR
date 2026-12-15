@@ -2,6 +2,7 @@ package ar.instinct.preview
 
 import ar.instinct.core.Canvas2D
 import ar.instinct.core.TextAlign
+import ar.instinct.core.TextWeight
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
@@ -78,6 +79,12 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
     override fun fillPie(cx: Float, cy: Float, radius: Float, startDeg: Float, sweepDeg: Float, color: Int) {
         g.color = color.toColor()
         g.fill(Arc2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f, -startDeg, -sweepDeg, Arc2D.PIE))
+    }
+
+    override fun strokeArc(cx: Float, cy: Float, radius: Float, startDeg: Float, sweepDeg: Float, color: Int, width: Float) {
+        g.color = color.toColor()
+        g.stroke = BasicStroke(width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        g.draw(Arc2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f, -startDeg, -sweepDeg, Arc2D.OPEN))
     }
 
     override fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float) {
@@ -227,11 +234,10 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         g.paint = previous
     }
 
-    override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign) {
+    override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign, weight: TextWeight) {
         if (s.isEmpty()) return
         g.color = color.toColor()
-        val font = Font("DejaVu Sans", Font.PLAIN, sizePx.toInt().coerceAtLeast(1))
-        val layout = TextLayout(s, font, g.fontRenderContext)
+        val layout = TextLayout(s, fontFor(sizePx, weight), g.fontRenderContext)
         val w = layout.bounds.width.toFloat()
         val dx = when (align) {
             TextAlign.LEFT -> 0f
@@ -241,10 +247,46 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         layout.draw(g, x + dx, y)
     }
 
-    override fun measureText(s: String, sizePx: Float): Float {
+    override fun measureText(s: String, sizePx: Float, weight: TextWeight): Float {
         if (s.isEmpty()) return 0f
-        val font = Font("DejaVu Sans", Font.PLAIN, sizePx.toInt().coerceAtLeast(1))
-        return TextLayout(s, font, g.fontRenderContext).bounds.width.toFloat()
+        return TextLayout(s, fontFor(sizePx, weight), g.fontRenderContext).bounds.width.toFloat()
+    }
+
+    override fun textInk(s: String, sizePx: Float, weight: TextWeight): FloatArray {
+        if (s.isEmpty()) return floatArrayOf(0f, 0f)
+        val bounds = TextLayout(s, fontFor(sizePx, weight), g.fontRenderContext).bounds
+        return floatArrayOf(bounds.y.toFloat(), (bounds.y + bounds.height).toFloat())
+    }
+
+    /**
+     * The family the preview draws chrome text in. The reference's labels are Arabic, and the default
+     * desktop face has no Arabic at all, so the preview asks for a real Arabic family and only falls
+     * back to the logical sans when the machine has none.
+     */
+    private val chromeFamily: String? by lazy {
+        val available = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            .availableFontFamilyNames.toHashSet()
+        // Noto Naskh Arabic is what an Android phone draws Arabic in by default, so the preview asks
+        // for the same face: a review image in a different family is not a review of the phone.
+        listOf("Noto Naskh Arabic", "Noto Sans Arabic", "Noto Sans")
+            .firstOrNull { it in available }
+    }
+
+    private val chromeFamilyMedium: String? by lazy {
+        val available = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            .availableFontFamilyNames.toHashSet()
+        listOf("Noto Naskh Arabic Medium", "Noto Naskh Arabic Semi Bold")
+            .firstOrNull { it in available }
+    }
+
+    private fun fontFor(sizePx: Float, weight: TextWeight): Font {
+        val size = sizePx.toInt().coerceAtLeast(1)
+        if (weight == TextWeight.MEDIUM) {
+            chromeFamilyMedium?.let { return Font(it, Font.PLAIN, size) }
+        }
+        val style = if (weight == TextWeight.MEDIUM) Font.BOLD else Font.PLAIN
+        val family = chromeFamily
+        return if (family != null) Font(family, style, size) else Font(Font.SANS_SERIF, style, size)
     }
 
     private fun Int.toColor(): Color = Color(

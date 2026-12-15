@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import ar.instinct.core.Canvas2D
 import ar.instinct.core.TextAlign
+import ar.instinct.core.TextWeight
 
 /**
  * android.graphics.Canvas implementation of the shared drawing surface, so the phone and the
@@ -143,6 +144,17 @@ class AndroidCanvas(
         canvas.drawArc(rect, startDeg, sweepDeg, true, paint)
     }
 
+    override fun strokeArc(cx: Float, cy: Float, radius: Float, startDeg: Float, sweepDeg: Float, color: Int, width: Float) {
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = width
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = color
+        rect.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawArc(rect, startDeg, sweepDeg, false, paint)
+    }
+
     override fun line(x1: Float, y1: Float, x2: Float, y2: Float, color: Int, width: Float) {
         paint.reset()
         paint.isAntiAlias = true
@@ -189,14 +201,14 @@ class AndroidCanvas(
         canvas.drawPath(path, paint)
     }
 
-    override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign) {
+    override fun text(s: String, x: Float, y: Float, sizePx: Float, color: Int, align: TextAlign, weight: TextWeight) {
         if (s.isEmpty()) return
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
         paint.color = color
         paint.textSize = sizePx
-        paint.typeface = Typeface.DEFAULT
+        paint.typeface = typefaceFor(weight)
         val w = paint.measureText(s)
         val dx = when (align) {
             TextAlign.LEFT -> 0f
@@ -206,13 +218,32 @@ class AndroidCanvas(
         canvas.drawText(s, x + dx, y, paint)
     }
 
-    override fun measureText(s: String, sizePx: Float): Float {
+    override fun measureText(s: String, sizePx: Float, weight: TextWeight): Float {
         if (s.isEmpty()) return 0f
         paint.reset()
         paint.textSize = sizePx
-        paint.typeface = Typeface.DEFAULT
+        paint.typeface = typefaceFor(weight)
         return paint.measureText(s)
     }
+
+    override fun textInk(s: String, sizePx: Float, weight: TextWeight): FloatArray {
+        if (s.isEmpty()) return floatArrayOf(0f, 0f)
+        paint.reset()
+        paint.textSize = sizePx
+        paint.typeface = typefaceFor(weight)
+        val rect = android.graphics.Rect()
+        paint.getTextBounds(s, 0, s.length, rect)
+        return floatArrayOf(rect.top.toFloat(), rect.bottom.toFloat())
+    }
+
+    /**
+     * Chrome text on the device. The medium face is the platform's own: for Arabic that is Noto
+     * Naskh Arabic at a heavier weight, which is what keeps a white label readable over a bright
+     * room. No font is bundled with the app.
+     */
+    private fun typefaceFor(weight: TextWeight): Typeface =
+        if (weight == TextWeight.MEDIUM) Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        else Typeface.DEFAULT
 
     override fun drawEquirect(id: String, yawDeg: Float, fovDeg: Float, dl: Float, dt: Float, dr: Float, db: Float) {
         val pano = loadEnv(id) ?: return
