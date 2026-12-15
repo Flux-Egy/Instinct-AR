@@ -57,6 +57,25 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   the same homography as the chrome. That trades the view's own input handling for a correct skew, so
   it is not a change to make quietly.
 
+## What the camera actually costs
+
+- The picture the viewer sees is the camera's Preview stream. The backdrop behind frosted glass is a
+  second, tiny stream of our own: 96x170, sampled straight out of the RGBA plane, blurred, and
+  painted. Neither the frame rate of the preview nor of the analysis is guessed at any more; the
+  stats line carries both.
+- On the emulator's virtual camera (640x480 for each stream) the camera hands over 28 frames a
+  second, and that is the ceiling: with the backdrop throttle off the app accepted 27.3 of 27.8.
+  One stream alone delivered 30.0, so preview and analysis cost each other about 2 frames a second.
+- The cost per accepted frame at 96x170 was 12 ms (sample 1.5, blur 7.3, publish 0.1) and one whole
+  overlay draw was 1.9 ms, so the app has room for roughly 80 frames a second of its own work and the
+  camera is what limits it. A 48x85 backdrop costs 4.4 ms a frame and looks the same in a capture,
+  because the backdrop only ever shows through frosted glass.
+- The throttle used to be 66 ms, which accepted every second frame of a 28 fps stream and turned the
+  backdrop into a 13 fps picture for no reason but arithmetic. It is 33 ms now, so a 30 fps camera is
+  followed frame for frame and a 60 fps one is halved deliberately.
+- On a phone the same arithmetic holds with a better camera: the ceiling is the camera's 30 fps, not
+  the sampling or the drawing.
+
 ## Panel content
 
 - A web panel shows a real page in a real WebView above the painted frame. The page is inset from

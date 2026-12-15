@@ -1178,8 +1178,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         private const val ANALYSIS_W = 640
         private const val ANALYSIS_H = 480
 
-        /** The backdrop is blurred and tiny; a fresh frame this often is all it can show. */
-        private const val BACKDROP_INTERVAL_MS = 66L
+        /**
+         * How often the backdrop may take a frame: 33 ms, so it can keep up with a 30 fps camera.
+         * This was 66 ms, which accepted every second frame of a 28 fps stream and halved the
+         * picture to 13 fps for no reason but arithmetic; the work per frame is 12 ms at 96x170.
+         */
+        private const val BACKDROP_INTERVAL_MS = 33L
         private const val STATS_INTERVAL_MS = 2000L
         private const val CAMERA_WATCHDOG_MS = 5000L
 
