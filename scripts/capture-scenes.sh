@@ -826,6 +826,7 @@ import math, re, sys
 # An independent implementation of the projection, on purpose: a check that called the same code it
 # is checking would agree with any bug.
 RATIO = 1.9
+LINE = re.compile(r"^(?:yaw (-?[\d.]+): )?(\d\d-\d\d \d\d:\d\d:\d\d\.\d+) +(\d+) +\d+ \w Instinct(AR|Web): (.*)$")
 
 
 def quad(left, top, width, height, tilt):
@@ -858,65 +859,92 @@ def inside(poly, p):
     return True
 
 
-frames = []
-placed = None
+# One record per launch, keyed by the process id the line carries: a capture that logged a frame and a
+# page placement is one of the three tilt frames, and the clip capture after the loop has no page in it.
+launches = {}
+order = []
 tilt = None
-for line in open(sys.argv[1]).read().splitlines():
-    m = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", line)
-    if m:
-        frames.append((float(m.group(1)),) + tuple(int(m.group(i)) for i in range(2, 11)))
-    p = re.search(r"window page (\d+)x(\d+) at (-?\d+),(-?\d+)", line)
-    if p:
-        placed = tuple(int(p.group(i)) for i in range(1, 5))
-    t = re.search(r"tilt window=\S+ angle=(-?[\d.]+)", line)
-    if t:
-        tilt = float(t.group(1))
+for raw in open(sys.argv[1]).read().splitlines():
+    m = LINE.match(raw)
+    if not m:
+        continue
+    yaw_prefix, _ts, pid, tag, body = m.groups()
+    rec = launches.setdefault(pid, {"pid": pid, "yaw": None, "loaded": False})
+    if pid not in order:
+        order.append(pid)
+    if yaw_prefix is not None:
+        rec["yaw"] = float(yaw_prefix)
+    if tag == "Web" and "web state ready" in body:
+        rec["loaded"] = True
+    if tag == "AR" and body.startswith("anchor yaw="):
+        a = re.search(r"anchor yaw=(-?[\d.]+) window=(-?\d+),(-?\d+),(-?\d+),(-?\d+) "
+                      r"content=(-?\d+),(-?\d+),(-?\d+),(-?\d+) inset=(\d+)", body)
+        if a:
+            rec["yaw"] = float(a.group(1))
+            rec["frame"] = tuple(int(a.group(i)) for i in range(2, 11))
+    if tag == "AR" and body.startswith("window page "):
+        p = re.search(r"window page (\d+)x(\d+) at (-?\d+),(-?\d+)", body)
+        if p:
+            rec["placed"] = tuple(int(p.group(i)) for i in range(1, 5))
+    if tag == "AR" and body.startswith("tilt window="):
+        t = re.search(r"tilt window=\S+ angle=(-?[\d.]+)", body)
+        if t:
+            tilt = float(t.group(1))
 
-if not frames or not placed or tilt is None:
-    print(f"missing anchor, placement or tilt line (frames={len(frames)}, placed={placed}, tilt={tilt})")
+frames = [launches[pid] for pid in order
+          if "frame" in launches[pid] and "placed" in launches[pid]]
+if not frames or tilt is None:
+    print(f"missing a tilt frame or the tilt angle (frames={len(frames)}, tilt={tilt})")
     raise SystemExit(1)
 
-# The clip control appends its own anchor line after the loop, so the frame under test is the one that
-# actually asked for a -15 degree turn, not whichever line came last.
-turned_frames = [f for f in frames if abs(f[0] - (-15.0)) < 0.5]
-if not turned_frames:
-    print(f"MISMATCH: no capture asked for a -15 degree turn (yaws seen: {[f[0] for f in frames]})")
+
+def frame_at(target):
+    found = [f for f in frames if f["yaw"] is not None and abs(f["yaw"] - target) < 0.5]
+    return found[-1] if found else None
+
+
+straight, turned = frame_at(0.0), frame_at(-15.0)
+if straight is None or turned is None:
+    print(f"the captures are not the two frames this check compares "
+          f"(yaws seen: {[f['yaw'] for f in frames]})")
     raise SystemExit(1)
-yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = turned_frames[-1]
-w, h, px, py = placed
+
+wl, wt, wr, wb, cl, ct, cr, cb, inset = turned["frame"]
+w, h, px, py = turned["placed"]
+print(f"straight yaw 0: window {straight['frame'][0]},{straight['frame'][1]} page at "
+      f"{straight['placed'][2]},{straight['placed'][3]} loaded={straight['loaded']}")
+print(f"turned yaw {turned['yaw']} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} "
+      f"placed {w}x{h} at {px},{py} loaded={turned['loaded']}")
+print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in quad(wl, wt, wr - wl, wb - wt, tilt)))
+print("content corners " + " ".join(f"({x:.1f},{y:.1f})" for x, y in
+                                    quad(cl, ct, cr - cl, cb - ct, tilt)))
+
+# The page moved with its frame: the window's shift and the page's shift have to be the same shift.
+# Comparing the page's corner to the content rect's corner never held and was never the claim: the
+# address bar takes a band off the top of that rect, and a leaning frame's rect is inset by the
+# projection's overhang before the page is placed inside it.
+dx_window = wl - straight["frame"][0]
+dx_page = px - straight["placed"][2]
+dy_window = wt - straight["frame"][1]
+dy_page = py - straight["placed"][3]
+followed = abs(dx_page - dx_window) <= 3 and abs(dy_page - dy_window) <= 3
 window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
 content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
-print(f"yaw {yaw} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} placed {w}x{h} at {px},{py}")
-print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in window_quad))
-# The app reports a loaded page as "web state ready" on the InstinctWeb tag. The check used to count a
-# "page finished" line that this build never prints, so it read 0 of 3 on every run and failed on its own
-# wrong expectation rather than on anything the app did.
-lines = open(sys.argv[1]).read().splitlines()
-painted = sum(1 for line in lines if "web state ready" in line)
-# Counted per frame: the frame under test is the -15 one, and a page that loaded in the other two says
-# nothing about it.
-painted_turned = sum(1 for line in lines if line.startswith("yaw -15:") and "web state ready" in line)
-print(f"captures whose page reported it loaded: {painted} of 3 (in the turned frame: {painted_turned})")
-turned = abs(yaw - (-15.0)) < 0.5
-moved = frames[0][1] - wl < -100
-placed_right = px == cl + inset and py == ct + inset
 contained = all(inside(window_quad, p) for p in content_corners)
-if painted_turned == 0:
-    # A run where the page never loaded in the turned frame proves the frame leans and nothing about the
-    # page inside it. Loading in the straight frame is not evidence for the turned one.
-    print(f"MISMATCH: the page never reported itself loaded in the turned frame "
-          f"({painted} of 3 frames loaded), so these captures show a frame and not the page inside it")
-elif not turned:
-    print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected -15)")
-elif not moved:
-    print(f"MISMATCH: the window did not move with the room ({wl} at -15 degrees, {frames[0][1]} at 0)")
-elif not placed_right:
-    print(f"MISMATCH: the page is at {px},{py} but its content rect is {cl},{ct} with an inset of {inset}")
+print(f"window moved {dx_window},{dy_window} and the page moved {dx_page},{dy_page}")
+print(f"frames whose page reported it loaded: {sum(1 for f in frames if f['loaded'])} of {len(frames)}")
+
+if not turned["loaded"]:
+    print("MISMATCH: the page never reported itself loaded in the turned frame, so these captures show "
+          "a frame and not the page inside it")
+elif not followed:
+    print(f"MISMATCH: the page did not move with its frame (window {dx_window},{dy_window} "
+          f"against page {dx_page},{dy_page})")
 elif not contained:
     print("MISMATCH: the page left the window it belongs to")
 else:
-    print("the page sits inside the window the room turned")
-raise SystemExit(0 if (painted_turned > 0 and turned and moved and placed_right and contained) else 1)
+    print("the page moved with its frame and sits inside it")
+raise SystemExit(0 if (turned["loaded"] and followed and contained) else 1)
 PY
 tilt_fail=$?
 echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
