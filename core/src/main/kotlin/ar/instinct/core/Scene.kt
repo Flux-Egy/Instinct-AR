@@ -33,6 +33,7 @@ data class Panel(
     val right: Float get() = centerX + width / 2f
     val bottom: Float get() = centerY + height / 2f
     val aspect: Float get() = if (height == 0f) 1f else width / height
+    val frame: Frame2 get() = Frame2(left, top, right, bottom)
 
     /** The pill sits on the edge nearer the middle of the frame. */
     fun pillCenterY(): Float =
@@ -254,7 +255,11 @@ data class Scene(
     val roomAlpha: Float = 1f,
     /** Environment slot from app/src/main/assets/envs, or null for the live camera room. */
     val environment: String? = null,
-    val yawDeg: Float = 0f
+    val yawDeg: Float = 0f,
+    /** The windows open on the desktop. Null keeps the older launcher-plus-panels scene. */
+    val desktop: Desktop? = null,
+    /** The chrome style the windows wear, so either reading of the reference can land. */
+    val chrome: WindowChrome = DarkPillChrome
 ) {
     /** Back to front: unfocused panels first, the addressed one last. */
     fun panelsInDrawOrder(): List<Panel> =

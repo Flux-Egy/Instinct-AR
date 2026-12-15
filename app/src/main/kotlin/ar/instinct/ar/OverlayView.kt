@@ -6,17 +6,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
 import android.util.Log
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 import ar.instinct.core.Environments
 import ar.instinct.core.Gestures
 import ar.instinct.core.LauncherCatalog
-import ar.instinct.core.LauncherPage
 import ar.instinct.core.LauncherState
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
@@ -25,8 +20,9 @@ import ar.instinct.core.PillIcon
 import ar.instinct.core.Scene
 import ar.instinct.core.ScenePainter
 import ar.instinct.core.Spec
-import ar.instinct.core.Touch
-import ar.instinct.core.TouchTarget
+import ar.instinct.core.Window
+import ar.instinct.core.WindowPainter
+import ar.instinct.core.WindowPart
 import ar.instinct.core.withYawDegrees
 
 /**
@@ -38,7 +34,6 @@ class OverlayView(context: Context) : View(context) {
     private val painter = ScenePainter(glassEnabled = DeviceProfile.glassEnabled(context))
     private val tag = "InstinctTouch"
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     var apps: AppRepository? = null
     var backdrop: BackdropBlur? = null
@@ -71,10 +66,16 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when a glyph on the focused panel's control pill is tapped. */
     var onPanelAction: ((Panel, PillIcon) -> Unit)? = null
 
+    /** Fired when a glyph on a window's floating pill is tapped. */
+    var onWindowAction: ((Window, PillIcon) -> Unit)? = null
+
+    /** Fired by a window's close control, wherever the current chrome style draws it. */
+    var onWindowClose: ((Window) -> Unit)? = null
+
     /** Fired after a panel has been moved or resized, so the arrangement can be saved. */
     var onPanelGeometryChanged: (() -> Unit)? = null
 
-    private enum class Drag { NONE, MOVE, RESIZE, SCRUB }
+    private enum class Drag { NONE, MOVE, RESIZE, SCRUB, WINDOW }
     private var drag = Drag.NONE
     private var dragPanelId: String? = null
     private var dragStartX = 0f
@@ -85,7 +86,6 @@ class OverlayView(context: Context) : View(context) {
     private var dragStartTop = 0f
     private var dragStartWidth = 0f
     private var dragStartHeight = 0f
-    private var dragStartProgress = 0f
 
     /** The scene as it was last drawn, including the yaw shift applied to panels. */
     var drawnScene: Scene = Scene()
@@ -141,73 +141,81 @@ class OverlayView(context: Context) : View(context) {
         if (next != scene) scene = next
     }
 
-    /** Starts a move, a resize or a scrub when the finger lands on a panel's chrome. */
-    private fun beginDrag(target: TouchTarget, x: Float, y: Float) {
-        val panel = panelFor(target) ?: return
-        drag = when (target.kind) {
-            TouchTarget.Kind.PANEL_HANDLE -> Drag.MOVE
-            TouchTarget.Kind.PANEL_CORNER -> Drag.RESIZE
-            TouchTarget.Kind.PANEL_MEDIA_BAR -> Drag.SCRUB
+    /**
+     * Starts a drag. A window's drag strip is whatever the chrome style says it is: the title bar in
+     * the light style, the handle bar inside the bottom edge in the dark one. Panels keep their own
+     * handle and corner for the older launcher flow.
+     */
+    private fun beginDrag(x: Float, y: Float) {
+        val desktop = effective.desktop
+        if (desktop != null) {
+            val hit = WindowPainter.resolve(desktop, effective.chrome, x, y)
+            if (hit != null && hit.part == WindowPart.DRAG) {
+                drag = Drag.WINDOW
+                dragPanelId = hit.window.id
+                dragStartX = x
+                dragStartY = y
+                dragStartCenterX = hit.window.centerX
+                dragStartCenterY = hit.window.centerY
+                Log.i(tag, "window drag start ${hit.window.id} at ${x.toInt()},${y.toInt()}")
+            }
+            return
+        }
+        val focused = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull() ?: return
+        val handleY = focused.bottom - Spec.HANDLE_H
+        val onHandle = kotlin.math.abs(y - handleY) <= 14f &&
+            kotlin.math.abs(x - focused.centerX) <= Spec.HANDLE_W / 2f + 12f
+        val onBracket = kotlin.math.abs(x - focused.right) <= Spec.BRACKET_ARM + 10f &&
+            kotlin.math.abs(y - focused.bottom) <= Spec.BRACKET_ARM + 10f
+        val barY = focused.bottom + Spec.MEDIA_BAR_H + 6f
+        val onBar = focused.kind == PanelKind.VIDEO &&
+            kotlin.math.abs(y - barY) <= 18f &&
+            kotlin.math.abs(x - focused.centerX) <= Spec.MEDIA_BAR_W / 2f + 10f
+        drag = when {
+            onBar -> Drag.SCRUB
+            onBracket -> Drag.RESIZE
+            onHandle -> Drag.MOVE
             else -> Drag.NONE
         }
         if (drag == Drag.NONE) return
-        dragPanelId = panel.id
+        dragPanelId = focused.id
         dragStartX = x
         dragStartY = y
-        dragStartCenterX = panel.centerX
-        dragStartCenterY = panel.centerY
-        dragStartLeft = panel.left
-        dragStartTop = panel.top
-        dragStartWidth = panel.width
-        dragStartHeight = panel.height
-        dragStartProgress = panel.progress
-        setGrabbed(panel.id, true)
-        Log.i(tag, "drag start $drag on ${panel.id} rect=${rectOf()}")
+        dragStartCenterX = focused.centerX
+        dragStartCenterY = focused.centerY
+        dragStartLeft = focused.left
+        dragStartTop = focused.top
+        dragStartWidth = focused.width
+        dragStartHeight = focused.height
     }
 
-    /** The grip lights up while it is held, so the panel says it is in the hand. */
-    private fun setGrabbed(id: String, grabbed: Boolean) {
-        val panels = scene.panels
-        if (panels.none { it.id == id && it.handleGrabbed != grabbed }) return
-        scene = scene.copy(panels = panels.map { if (it.id == id) it.copy(handleGrabbed = grabbed) else it })
-    }
-
-    private fun endDrag() {
-        dragPanelId?.let { setGrabbed(it, false) }
-        drag = Drag.NONE
-        dragPanelId = null
-        pressed = null
-        invalidate()
-    }
-
-    /**
-     * Applies the drag to the panel it started on, and only to that one: a drag used to grab whichever
-     * panel happened to be focused, wherever the finger actually was. True when the panel changed.
-     */
+    /** Applies the drag to the panel or the window. Returns true when something actually changed. */
     private fun updateDrag(x: Float, y: Float): Boolean {
         if (drag == Drag.NONE) return false
+        if (drag == Drag.WINDOW) {
+            val id = dragPanelId ?: return false
+            val desktop = scene.desktop ?: return false
+            val current = desktop.byId(id) ?: return false
+            // place() always builds a new Desktop, so "did it move" has to be read off the window's
+            // position. Comparing the Desktop objects made a tap on the drag strip look like a drag.
+            val moved = desktop.place(id, dragStartCenterX + (x - dragStartX), dragStartCenterY + (y - dragStartY))
+            val after = moved.byId(id) ?: return false
+            if (after.centerX == current.centerX && after.centerY == current.centerY) return false
+            scene = scene.copy(desktop = moved)
+            return true
+        }
         val id = dragPanelId ?: return false
         val dx = x - dragStartX
         val dy = y - dragStartY
-        if (drag == Drag.SCRUB) {
-            val panel = scene.panels.firstOrNull { it.id == id } ?: return false
-            val left = panel.centerX - Spec.MEDIA_BAR_W / 2f
-            val fraction = ((x - left) / Spec.MEDIA_BAR_W).coerceIn(0f, 1f)
-            // Scrubbing moves the clip, not the panel: nothing to save and nothing to relayout
-            // unless the clip actually moved.
-            if (abs(fraction - dragStartProgress) < 0.004f) return false
-            dragStartProgress = fraction
-            onPanelScrub?.invoke(panel, fraction)
-            return false
-        }
         var changed = false
         val panels = scene.panels.map { panel ->
             if (panel.id != id) return@map panel
-            val next = when (drag) {
+            changed = true
+            when (drag) {
                 Drag.MOVE -> {
                     val margin = 12f
                     val cx = (dragStartCenterX + dx)
-                        .coerceIn(panel.width / 2f - margin, Spec.REF_W - panel.width / 2f + margin)
+                        .coerceIn(panel.width / 2f - margin + 0f, Spec.REF_W - panel.width / 2f + margin)
                     val cy = (dragStartCenterY + dy)
                         .coerceIn(panel.height / 2f, Spec.REF_H - panel.height / 2f)
                     panel.copy(centerX = cx, centerY = cy)
@@ -226,10 +234,14 @@ class OverlayView(context: Context) : View(context) {
                         centerY = dragStartTop + h / 2f
                     )
                 }
-                else -> panel
+                Drag.NONE, Drag.SCRUB, Drag.WINDOW -> panel
             }
-            if (next != panel) changed = true
-            next
+        }
+        if (drag == Drag.SCRUB) {
+            val panel = panels.firstOrNull { it.id == id } ?: return false
+            val left = panel.centerX - Spec.MEDIA_BAR_W / 2f
+            val fraction = ((x - left) / Spec.MEDIA_BAR_W).coerceIn(0f, 1f)
+            onPanelScrub?.invoke(panel, fraction)
         }
         if (changed) scene = scene.copy(panels = panels)
         return changed
@@ -273,9 +285,6 @@ class OverlayView(context: Context) : View(context) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val density = resources.displayMetrics.density
-        val widthDp = if (density > 0f) w / density else Spec.REF_W
-        minTargetRef = Touch.minTargetRef(widthDp)
         backgroundPaint.shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
             intArrayOf(0xFF2A2A2E.toInt(), 0xFF141416.toInt()),
@@ -284,8 +293,13 @@ class OverlayView(context: Context) : View(context) {
         )
     }
 
-    /** The focused panel's rectangle in reference units, for the touch log. */
+    /** The focused window's or panel's rectangle in reference units, for the touch log. */
     private fun rectOf(): String {
+        val window = effective.desktop?.focused()
+        if (window != null) {
+            return "window ${window.id} ${window.left.toInt()},${window.top.toInt()}," +
+                "${window.right.toInt()},${window.bottom.toInt()}"
+        }
         val p = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull()
             ?: return "none"
         return "${p.left.toInt()},${p.top.toInt()},${p.right.toInt()},${p.bottom.toInt()}"
@@ -307,248 +321,213 @@ class OverlayView(context: Context) : View(context) {
             width.toFloat(),
             height.toFloat()
         )
-        drawPressFeedback(canvas)
-    }
-
-    /** Draws the highlight on the control under the finger, over its painted box only. */
-    private fun drawPressFeedback(canvas: Canvas) {
-        val target = pressed ?: return
-        if (width == 0) return
-        val scale = width.toFloat() / Spec.REF_W
-        val radius = min(16f, target.paintHeight / 2f) * scale
-        val l = target.paintLeft * scale
-        val t = target.paintTop * scale
-        val r = target.paintRight * scale
-        val b = target.paintBottom * scale
-        pressPaint.style = Paint.Style.FILL
-        pressPaint.color = PRESS_FILL
-        canvas.drawRoundRect(l, t, r, b, radius, radius, pressPaint)
-        pressPaint.style = Paint.Style.STROKE
-        pressPaint.strokeWidth = max(1.5f, 2f * scale)
-        pressPaint.color = PRESS_EDGE
-        canvas.drawRoundRect(l, t, r, b, radius, radius, pressPaint)
     }
 
     private var downX = 0f
     private var downY = 0f
 
-    /** The control under the finger right now, lit up so a tap is acknowledged before it lands. */
-    private var pressed: TouchTarget? = null
-
-    /** 48 dp in reference pixels on this device: the smallest box a finger hits reliably. */
-    var minTargetRef: Float = Touch.minTargetRef(411f)
-        private set
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val scale = if (width == 0) 1f else width.toFloat() / Spec.REF_W
+        val scale0 = width.toFloat() / Spec.REF_W
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            downX = event.x / scale0
+            downY = event.y / scale0
+            beginDrag(downX, downY)
+            Log.i(tag, "DOWN ${downX.toInt()},${downY.toInt()} drag=$drag rect=${rectOf()}")
+            return true
+        }
+        if (event.action == MotionEvent.ACTION_MOVE) {
+            val changed = updateDrag(event.x / scale0, event.y / scale0)
+            Log.i(tag, "MOVE ${(event.x / scale0).toInt()},${(event.y / scale0).toInt()} changed=$changed rect=${rectOf()}")
+            return true
+        }
+        if (event.action == MotionEvent.ACTION_CANCEL) {
+            Log.i(tag, "CANCEL drag=$drag rect=${rectOf()}")
+            drag = Drag.NONE
+            return true
+        }
+        if (event.action != MotionEvent.ACTION_UP) return true
+        val scale = width.toFloat() / Spec.REF_W
         val x = event.x / scale
         val y = event.y / scale
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = x
-                downY = y
-                val target = Touch.hit(drawnScene, x, y, minTargetRef)
-                pressed = target
-                Log.i(tag, "DOWN ${x.toInt()},${y.toInt()} target=${target?.id ?: "none"} rect=${rectOf()}")
-                if (target != null) {
-                    // The tick and the highlight start on touch down, not on release: release is
-                    // where a control can still change its mind, and silence until then reads as a
-                    // tap that did not land.
-                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    beginDrag(target, x, y)
-                    invalidate()
-                }
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (drag != Drag.NONE) {
-                    val changed = updateDrag(x, y)
-                    Log.i(tag, "MOVE ${x.toInt()},${y.toInt()} drag=$drag changed=$changed rect=${rectOf()}")
-                    if (changed) invalidate()
+        // Environment menu: tap a thumbnail to pick a slot.
+        if (effective.envMenu) {
+            Environments.options.forEachIndexed { index, option ->
+                val row = index / 5
+                val col = index % 5
+                val cx = Spec.ENV_LEFT + Spec.ENV_THUMB / 2f + col * Spec.ENV_PITCH
+                val cy = if (row == 0) Spec.ENV_ROW1_Y else Spec.ENV_ROW2_Y
+                val dx = x - cx
+                val dy = y - cy
+                if (dx * dx + dy * dy <= (Spec.ENV_THUMB / 2f + 8f) * (Spec.ENV_THUMB / 2f + 8f)) {
+                    onEnvironmentSelected?.invoke(option.id)
                     return true
                 }
-                val held = pressed
-                if (held != null && max(abs(x - downX), abs(y - downY)) > PRESS_SLOP) {
-                    Log.i(tag, "press dropped by travel target=${held.id}")
-                    pressed = null
-                    invalidate()
+            }
+            // A tap anywhere else closes the menu. Without this the menu was a dead end: the only
+            // way out was to pick an environment.
+            Log.i(tag, "env menu dismissed")
+            scene = scene.copy(envMenu = false)
+            return true
+        }
+
+        Log.i(tag, "UP ${x.toInt()},${y.toInt()} drag=$drag rect=${rectOf()}")
+        // A window drag ends here, so it is never read as a tap on the window underneath it.
+        if (drag == Drag.WINDOW) {
+            val moved = updateDrag(x, y)
+            val id = dragPanelId
+            drag = Drag.NONE
+            Log.i(tag, "window drag settled moved=$moved rect=${rectOf()}")
+            // A press on the drag strip that never moved is a tap on the window: bring it forward,
+            // otherwise a window behind another could only be reached by dragging it.
+            if (!moved && id != null) {
+                val desktop = scene.desktop
+                if (desktop != null && !desktop.isFocused(id)) {
+                    Log.i(tag, "window raise $id")
+                    scene = scene.copy(desktop = desktop.raise(id))
                 }
-                return true
             }
-            MotionEvent.ACTION_CANCEL -> {
-                Log.i(tag, "CANCEL drag=$drag rect=${rectOf()}")
-                endDrag()
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                val target = pressed
-                if (drag != Drag.NONE) {
-                    val moved = updateDrag(x, y)
-                    endDrag()
-                    if (moved) {
-                        Log.i(tag, "geometry settled rect=${rectOf()}")
-                        onPanelGeometryChanged?.invoke()
+            return true
+        }
+        // Windows: the pill drives the focused window, the close control closes it, and a tap
+        // anywhere on a window brings it forward.
+        val desktop = effective.desktop
+        if (desktop != null) {
+            val hit = WindowPainter.resolve(desktop, effective.chrome, x, y)
+            if (hit != null) {
+                when (hit.part) {
+                    WindowPart.PILL_GLYPH -> {
+                        val glyph = hit.glyph
+                        Log.i(tag, "window pill $glyph on ${hit.window.id}")
+                        if (glyph != null) onWindowAction?.invoke(hit.window, glyph)
                     }
-                    return true
+                    WindowPart.CLOSE -> {
+                        Log.i(tag, "window close ${hit.window.id}")
+                        onWindowClose?.invoke(hit.window)
+                    }
+                    WindowPart.DRAG, WindowPart.BODY -> {
+                        if (!desktop.isFocused(hit.window.id)) {
+                            Log.i(tag, "window raise ${hit.window.id}")
+                            scene = scene.copy(desktop = desktop.raise(hit.window.id))
+                        }
+                    }
                 }
-                pressed = null
-                invalidate()
-                Log.i(tag, "UP ${x.toInt()},${y.toInt()} target=${target?.id ?: "none"}")
-                if (target != null && activate(target)) return true
-                return swipePage(x, y)
+            }
+            return true
+        }
+        // A drag has to finish here even when no launcher is open: a panel is exactly the case where
+        // the launcher has already handed the frame over, and the old order skipped saving geometry.
+        if (drag != Drag.NONE) {
+            val moved = updateDrag(x, y)
+            drag = Drag.NONE
+            if (moved) {
+                Log.i(tag, "geometry settled rect=${rectOf()}")
+                onPanelGeometryChanged?.invoke()
+                return true
+            }
+        }
+
+        // The control pill: five or seven glyphs on a capsule attached to the focused panel. The
+        // pitch matches the painter so a tap lands on the glyph the user sees under his finger.
+        val pillPanel = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull()
+        if (pillPanel != null) {
+            val icons = pillPanel.pillIcons()
+            val cy = pillPanel.pillCenterY()
+            val pillLeft = pillPanel.centerX - Spec.CONTROL_PILL_W / 2f
+            val pitch = (Spec.CONTROL_PILL_W - 28f) / (icons.size - 1).coerceAtLeast(1)
+            val insidePill = kotlin.math.abs(y - cy) <= Spec.CONTROL_PILL_H / 2f + 6f &&
+                x >= pillLeft - 8f && x <= pillLeft + Spec.CONTROL_PILL_W + 8f
+            if (insidePill) {
+                val index = ((x - (pillLeft + 14f)) / pitch).roundToInt().coerceIn(0, icons.size - 1)
+                Log.i(tag, "pill tap ${icons[index]} on ${pillPanel.id}")
+                onPanelAction?.invoke(pillPanel, icons[index])
+                return true
+            }
+        }
+
+        val launcher = effective.launcher ?: return true
+
+        val dxSwipe = x - downX
+        val dySwipe = y - downY
+        if (kotlin.math.abs(dxSwipe) > 60f && kotlin.math.abs(dxSwipe) > kotlin.math.abs(dySwipe) * 1.5f) {
+            changePage(if (dxSwipe < 0) 1 else -1)
+            return true
+        }
+        val tiles = launcher.tiles ?: LauncherCatalog.pageOne.tiles
+        // Top pill: the middle glyph (mountain) opens the environment menu, the right glyph (grid)
+        // opens the list of the user's own apps. The left glyph is drawn only: the reference never
+        // shows it pressed, so nothing is invented for it.
+        if (kotlin.math.abs(y - Spec.TOP_PILL_Y) <= Spec.TOP_PILL_H) {
+            val gx = Spec.REF_W / 2f
+            if (kotlin.math.abs(x - gx) <= 18f) {
+                scene = scene.copy(envMenu = true)
+                return true
+            }
+            if (kotlin.math.abs(x - (gx + 34f)) <= 16f) {
+                onArrangeRequested?.invoke()
+                return true
+            }
+        }
+
+        // Palm button: the round button beside the lower left of the frame opens and closes the
+        // launcher, and its glyph flips between X and a 2x2 grid with the launcher's state.
+        launcher.palm?.let { palm ->
+            val dx = x - palm.cx
+            val dy = y - palm.cy
+            val r = Spec.PALM_BUTTON / 2f + 14f
+            if (dx * dx + dy * dy <= r * r) {
+                val opening = launcher.alpha < 0.5f
+                Log.i(tag, "palm tap opening=$opening")
+                scene = scene.copy(
+                    launcher = launcher.copy(
+                        alpha = if (opening) 1f else 0f,
+                        palm = palm.copy(launcherOpen = opening)
+                    )
+                )
+                return true
+            }
+        }
+
+        val slots = Gestures.launcherSlots(tiles.size)
+        val radius = Spec.ICON_D / 2f + 10f
+        tiles.forEachIndexed { index, tile ->
+            val (cx, cy) = slots[index]
+            val dx = x - cx
+            val dy = y - cy
+            if (dx * dx + dy * dy <= radius * radius) {
+                val packageName = tile.packageName
+                if (packageName != null) apps?.open(packageName) else onTileSelected?.invoke(tile)
+                return true
+            }
+        }
+        // The page arrow beside the pills turns to the next page, wrapping back after the last one.
+        val chevronX = Spec.REF_W / 2f + (Spec.ACTION_PILL_W * 3f + 24f) / 2f + 22f
+        val chevronDx = x - chevronX
+        val chevronDy = y - Spec.ACTION_PILL_Y
+        if (chevronDx * chevronDx + chevronDy * chevronDy <= 26f * 26f) {
+            Log.i(tag, "page arrow")
+            advancePage()
+            return true
+        }
+
+        // Action pills: خروج, إضافة تطبيقات, فتح لوحة.
+        val gap = 12f
+        val totalW = Spec.ACTION_PILL_W * 3f + gap * 2f
+        val startX = Spec.REF_W / 2f - totalW / 2f
+        val inRow = kotlin.math.abs(y - Spec.ACTION_PILL_Y) <= Spec.ACTION_PILL_H
+        if (inRow) {
+            val arrangeLeft = startX + Spec.ACTION_PILL_W + gap
+            val openLeft = startX + (Spec.ACTION_PILL_W + gap) * 2f
+            when {
+                x >= startX && x <= startX + Spec.ACTION_PILL_W -> onExitRequested?.invoke()
+                x >= arrangeLeft && x <= arrangeLeft + Spec.ACTION_PILL_W -> onArrangeRequested?.invoke()
+                x >= openLeft && x <= openLeft + Spec.ACTION_PILL_W -> onOpenPanel?.invoke()
             }
         }
         return true
-    }
-
-    /** Runs the control that was released. False means the release was not an action after all. */
-    private fun activate(target: TouchTarget): Boolean {
-        when (target.kind) {
-            TouchTarget.Kind.ENV_SLOT -> {
-                val id = target.id.removePrefix("env:")
-                Log.i(tag, "env slot $id")
-                onEnvironmentSelected?.invoke(id)
-                return true
-            }
-            TouchTarget.Kind.ENV_DISMISS -> {
-                Log.i(tag, "env menu dismissed")
-                scene = scene.copy(envMenu = false)
-                return true
-            }
-            TouchTarget.Kind.PALM -> {
-                togglePalm()
-                return true
-            }
-            TouchTarget.Kind.TOP_GLYPH -> {
-                when (target.id) {
-                    "top:env" -> {
-                        Log.i(tag, "top glyph env")
-                        scene = scene.copy(envMenu = true)
-                        return true
-                    }
-                    "top:apps" -> {
-                        Log.i(tag, "top glyph apps")
-                        onArrangeRequested?.invoke()
-                        return true
-                    }
-                }
-                return false
-            }
-            TouchTarget.Kind.ACTION_PILL -> {
-                Log.i(tag, "action ${target.id}")
-                when (target.id) {
-                    "pill:exit" -> onExitRequested?.invoke()
-                    "pill:arrange" -> onArrangeRequested?.invoke()
-                    "pill:open" -> onOpenPanel?.invoke()
-                }
-                return true
-            }
-            TouchTarget.Kind.PAGE_ARROW -> {
-                Log.i(tag, "page arrow")
-                advancePage()
-                return true
-            }
-            TouchTarget.Kind.TILE -> {
-                val index = target.id.removePrefix("tile:").toIntOrNull() ?: return false
-                tapTile(index)
-                return true
-            }
-            TouchTarget.Kind.PANEL_PILL_GLYPH -> {
-                val panel = panelFor(target) ?: return false
-                val icon = Touch.pillIconOf(target.id) ?: return false
-                Log.i(tag, "pill tap $icon on ${panel.id}")
-                onPanelAction?.invoke(panel, icon)
-                return true
-            }
-            TouchTarget.Kind.PANEL_BODY -> {
-                val panel = panelFor(target) ?: return false
-                focusPanel(panel.id)
-                Log.i(tag, "panel body ${panel.id}")
-                return true
-            }
-            else -> return false
-        }
-    }
-
-    /** The palm button opens and closes the launcher, and its glyph follows the launcher's state. */
-    private fun togglePalm() {
-        val launcher = scene.launcher ?: return
-        val palm = launcher.palm ?: return
-        val opening = launcher.alpha < 0.5f
-        Log.i(tag, "palm tap opening=$opening")
-        scene = scene.copy(
-            launcher = launcher.copy(
-                alpha = if (opening) 1f else 0f,
-                palm = palm.copy(launcherOpen = opening)
-            )
-        )
-    }
-
-    private fun tapTile(index: Int) {
-        val launcher = drawnScene.launcher ?: return
-        val page = launcher.tiles?.let { LauncherPage(it) }
-            ?: LauncherCatalog.pages[launcher.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
-        val tile = page.tiles.getOrNull(index) ?: return
-        Log.i(tag, "tile ${tile.id}")
-        val packageName = tile.packageName
-        if (packageName != null) apps?.open(packageName) else onTileSelected?.invoke(tile)
-    }
-
-    private fun focusPanel(id: String) {
-        val panels = scene.panels
-        if (panels.none { it.id == id && !it.focused }) return
-        scene = scene.copy(panels = panels.map { it.copy(focused = it.id == id) })
-    }
-
-    /** The panel a chrome target belongs to. */
-    private fun panelFor(target: TouchTarget): Panel? {
-        val id = Touch.panelIdOf(target.id) ?: return null
-        return drawnScene.panels.firstOrNull { it.id == id }
-    }
-
-    /** Swipe left and right to change launcher page; a swipe is a gesture, not a target. */
-    private fun swipePage(x: Float, y: Float): Boolean {
-        val launcher = drawnScene.launcher ?: return true
-        if (launcher.alpha < 0.5f) return true
-        val dx = x - downX
-        val dy = y - downY
-        if (abs(dx) > 60f && abs(dx) > abs(dy) * 1.5f) {
-            Log.i(tag, "page swipe")
-            changePage(if (dx < 0) 1 else -1)
-        }
-        return true
-    }
-
-    /**
-     * The panel chrome a real content view would otherwise swallow. A drag on the grip or the corner
-     * has to start under the finger, and on a web panel most of that strip sits under the page, so the
-     * activity hands those touches here before the page can claim them.
-     */
-    fun chromeTargetAt(px: Float, py: Float): TouchTarget? {
-        if (width == 0) return null
-        val scale = width.toFloat() / Spec.REF_W
-        val target = Touch.hit(drawnScene, px / scale, py / scale, minTargetRef) ?: return null
-        return if (target.kind in CHROME_KINDS) target else null
     }
 
     companion object {
         /** Eight tiles per page: five on the first row, three on the second, wide enough for names. */
         const val TILES_PER_PAGE = 8
-
-        /** A press is a white wash over the control, the same weight the reference uses for a grab. */
-        private const val PRESS_FILL = 0x33FFFFFF
-
-        private const val PRESS_EDGE = 0x8CFFFFFF.toInt()
-
-        /** How far a finger may travel before a press stops being a press. */
-        private const val PRESS_SLOP = 24f
-
-        /** Panel chrome the activity routes here before a web page or video can take it. */
-        private val CHROME_KINDS = setOf(
-            TouchTarget.Kind.PANEL_HANDLE,
-            TouchTarget.Kind.PANEL_CORNER,
-            TouchTarget.Kind.PANEL_MEDIA_BAR,
-            TouchTarget.Kind.PANEL_PILL_GLYPH
-        )
     }
 }
