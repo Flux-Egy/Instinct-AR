@@ -351,10 +351,12 @@ class OverlayView(context: Context) : View(context) {
      * unturned model stays on the glass while its frame turns away with the room, which is a page
      * sliding out of its own window.
      */
-    fun paintedScene(): Scene = if (environment == null) {
-        scene.withYawDegrees(yawDeg)
-    } else {
-        scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
+    fun paintedScene(): Scene {
+        // The turn is applied in both cases. With a room selected this used to be withYawDegrees(0f)
+        // and only the room moved, so a page stayed put on the glass while its frame turned away with
+        // the room: the anchor check caught it as 'the page did not follow its frame'.
+        val turned = scene.withYawDegrees(yawDeg, ScenePainter.panelPixelsPerDegree()).copy(yawDeg = yawDeg)
+        return if (environment == null) turned else turned.copy(environment = environment)
     }
 
     override fun onDraw(canvas: Canvas) {
