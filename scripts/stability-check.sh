@@ -158,13 +158,19 @@ for round in 1 2 3 4 5 6; do
   sleep 2
   adb shell dumpsys meminfo "$PKG" | grep -E 'TOTAL PSS:|Java Heap:|Native Heap:' > "logs/stability-meminfo-round-$round.txt" 2>&1 || true
   round_pss=$(number 'TOTAL PSS:' "logs/stability-meminfo-round-$round.txt")
+  round_pss=${round_pss:-0}
+  [ "$round" = "1" ] && first_round_pss=$round_pss
+  last_round_pss=$round_pss
   note "pss after round $round: ${round_pss}kB"
 done
 adb shell dumpsys meminfo "$PKG" > logs/stability-meminfo-after.txt 2>&1 || true
-after_pss=$(number 'TOTAL PSS:' logs/stability-meminfo-after.txt)
-after_pss=${after_pss:-0}
-growth=$((after_pss - before_pss))
-note "pss growth over six rounds: ${growth}kB (budget ${MEMORY_GROWTH_BUDGET_KB}kB)"
+first_round_pss=${first_round_pss:-0}
+last_round_pss=${last_round_pss:-0}
+# The first round is the reference, not the launch: a launch that has just started the camera and
+# built its first page carries memory that has nothing to do with opening and closing a panel, and
+# comparing against it made the number swing by tens of megabytes either way.
+growth=$((last_round_pss - first_round_pss))
+note "pss growth from round 1 to round 6: ${growth}kB (budget ${MEMORY_GROWTH_BUDGET_KB}kB)"
 [ "$growth" -gt "$MEMORY_GROWTH_BUDGET_KB" ] && fail "memory grew ${growth}kB over six open and close rounds"
 alive "after six rounds"
 crash_free "memory"

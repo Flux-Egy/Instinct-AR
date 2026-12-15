@@ -25,15 +25,23 @@ scene captures, after them and before the signed stable build is checked.
 
 The gate was added before the fixes, so the run that introduced it is the "before" column.
 
-| Measurement | Before | After |
+Run 49513614370 is the before column: branch head `3b6d4ce`, the gate itself, no fixes. Its own
+summary lines were parsed by a first version of the script that read the wrong number, so these
+values are re-derived from the raw `dumpsys` logs that run uploaded.
+
+| Measurement | Before (3b6d4ce) | After |
 | --- | --- | --- |
-| Cold start median | _pending_ | _pending_ |
-| Room janky frames | _pending_ | _pending_ |
-| Room 95th percentile | _pending_ | _pending_ |
-| Panel janky frames | _pending_ | _pending_ |
-| Panel 95th percentile | _pending_ | _pending_ |
-| Memory growth over six rounds | _pending_ | _pending_ |
-| Main-thread disk writes | _pending_ | _pending_ |
+| Cold start median | 1698 ms (1695, 1825, 1698) | _pending_ |
+| Room janky frames | 100 % of 6 frames, 95th percentile 81 ms | _pending_ |
+| Panel janky frames | 97.26 % of 73 frames, 95th percentile 500 ms | _pending_ |
+| Memory, round 1 to round 6 | +38 824 kB (97 176 to 136 000 kB, native heap 26 856 to 56 324 kB) | _pending_ |
+| Main-thread disk writes | not measured (StrictMode arrived with the fixes) | _pending_ |
+| Clip paused on background | no, it kept playing | _pending_ |
+| Trim-memory request answered | no, nothing handled it | _pending_ |
+
+The panel numbers are the ones to watch. A 95th percentile of 500 ms on the panel path, with 97 % of
+frames janky, is the app doing work on the main thread that it should not: that path converted a full
+camera frame on the main thread, and the room scene decoded a panorama on every frame.
 
 ## What was wrong, and what changed
 
