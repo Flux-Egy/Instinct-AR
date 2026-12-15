@@ -4,12 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
@@ -43,6 +45,14 @@ class PanelContentView(context: Context) : FrameLayout(context) {
             created.settings.domStorageEnabled = true
             created.settings.loadWithOverviewMode = true
             created.settings.useWideViewPort = true
+            // Pages must look the way their authors made them. Android darkens web content by
+            // default on a dark theme, which turned a white reference page into a black one.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                created.settings.isAlgorithmicDarkeningAllowed = false
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                @Suppress("DEPRECATION")
+                created.settings.forceDark = WebSettings.FORCE_DARK_OFF
+            }
             created.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     Log.i(TAG, "page finished $url")
