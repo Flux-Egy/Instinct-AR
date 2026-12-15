@@ -196,8 +196,11 @@ not mean every control was tested.
   swallowed: it does not also reach the page or the clip under the finger, which is what stops a tap
   meant to bring a window forward from following whatever link was under it. A press on the window
   that is already in use goes straight to the page, so scrolling and scrubbing are unaffected.
-- Both halves are checked on the emulator: the raise is a log line that says `consumed=true`, and the
-  page behind is required to produce no new `web state` line from the same press.
+- What is checked on the emulator: a press on a window that is not in use raises it, and a press on the
+  window that is in use reaches its page (the page scrolls and the overlay's touch log stays empty).
+  NOT checked: that a press on a page belonging to a background window is swallowed before it reaches
+  a link. That arrangement could not be produced in a capture scene, so the rule is implemented but
+  the click-through half is unproven.
 
 ## Dead ends that were closed
 

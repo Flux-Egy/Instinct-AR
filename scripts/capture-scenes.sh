@@ -507,7 +507,11 @@ adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windowscroll > logs/launch-scroll.txt 2>&1 || true
 sleep 7
 shot scroll-before
-adb logcat -d -s InstinctAR | grep -E "window page" > logs/scroll-rect-before.txt 2>&1 || true
+for attempt in $(seq 1 20); do
+  adb logcat -d -s InstinctAR | grep -E "window page" > logs/scroll-rect-before.txt 2>&1 || true
+  [ -s logs/scroll-rect-before.txt ] && break
+  sleep 1
+done
 need_nonempty logs/scroll-rect-before.txt "scroll-rect-before"
 # A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
 # and the window's content rectangle must be the same before and after.
@@ -565,7 +569,11 @@ adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webscroll > logs/launch-scroll.txt 2>&1 || true
 sleep 7
 shot scroll-before
-adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-before.txt 2>&1 || true
+for attempt in $(seq 1 20); do
+  adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-before.txt 2>&1 || true
+  [ -s logs/scroll-rect-before.txt ] && break
+  sleep 1
+done
 need_nonempty logs/scroll-rect-before.txt "scroll-rect-before"
 # A swipe that starts in the middle of the page belongs to the page. The touch log must stay empty
 # and the panel's rectangle must be the same before and after.
