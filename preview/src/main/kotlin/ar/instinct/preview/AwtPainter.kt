@@ -126,6 +126,7 @@ class AwtPainter(private val g: Graphics2D) : Canvas2D {
         val scaleY = source.height / 1024.0
         val previous = g.clip
         g.clip = RoundRectangle2D.Float(l, t, r - l, b - t, radius * 2f, radius * 2f)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
         g.drawImage(
             blur,
             l.toInt(), t.toInt(), r.toInt(), b.toInt(),

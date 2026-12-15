@@ -34,7 +34,10 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         } else if (scene.roomAlpha < 1f) {
             c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, alphaOf(Palette.BLACK, scene.roomAlpha))
         }
-        for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
+        // The launcher owns the frame while it is open: panels are not drawn under it, so a tile can
+        // never sit on top of panel text or a button.
+        val launcherOpen = (scene.launcher?.alpha ?: 0f) > 0.5f
+        if (!launcherOpen) for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
         scene.launcher?.let { drawLauncher(c, it) }
         scene.hud?.let { drawHud(c, it) }
         scene.hand?.takeIf { it.visible }?.let { drawHand(c, it) }
@@ -247,6 +250,11 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     // ---------------------------------------------------------------- launcher
 
     private fun drawLauncher(c: Canvas2D, state: LauncherState) {
+        val sheetAlpha = state.alpha
+        if (sheetAlpha > 0.5f) {
+            // A light dim only: the room stays visible behind the launcher, as in the reference.
+            c.fillRoundRect(0f, 0f, Spec.REF_W, Spec.REF_H, 0f, alphaOf(Palette.BLACK, 0.22f * sheetAlpha))
+        }
         val page = state.tiles?.let { LauncherPage(it) }
             ?: LauncherCatalog.pages[state.pageIndex.coerceIn(0, LauncherCatalog.pages.size - 1)]
         val a = state.alpha
@@ -289,7 +297,7 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
 
     private fun actionPill(c: Canvas2D, left: Float, label: String, alpha: Float) {
         Glass.surface(c, left, Spec.ACTION_PILL_Y - Spec.ACTION_PILL_H / 2f, left + Spec.ACTION_PILL_W, Spec.ACTION_PILL_Y + Spec.ACTION_PILL_H / 2f, Spec.ACTION_PILL_H / 2f, glassEnabled && alpha > 0.99f)
-        c.text(label, left + Spec.ACTION_PILL_W / 2f, Spec.ACTION_PILL_Y + 4f, 10f, alphaOf(Palette.GLYPH, alpha), TextAlign.CENTER)
+        c.text(label, left + Spec.ACTION_PILL_W / 2f, Spec.ACTION_PILL_Y + Spec.ACTION_LABEL * 0.36f, Spec.ACTION_LABEL, alphaOf(Palette.GLYPH, alpha), TextAlign.CENTER)
     }
 
     private fun drawPalmButton(c: Canvas2D, palm: PalmButton, alpha: Float) {

@@ -96,11 +96,13 @@ object Spec {
     const val ICON_PITCH_Y = 100f
     const val ICON_ROW1_Y = 370f
     const val ICON_ROW2_Y = 470f
-    const val ICON_LABEL = 11f
+    const val ICON_LABEL = 20f
     const val ICON_LABEL_GAP = 12f
-    const val ACTION_PILL_W = 84f
-    const val ACTION_PILL_H = 23f
-    const val ACTION_PILL_Y = 565f
+    const val ACTION_PILL_W = 112f
+    const val ACTION_PILL_H = 30f
+    const val ACTION_PILL_Y = 570f
+    /** Label size for the launcher's action pills; Arabic must stay legible on a 1080-wide phone. */
+    const val ACTION_LABEL = 18f
     const val PALM_BUTTON = 34f
 
     // Cursor and dwell
@@ -119,8 +121,8 @@ object Spec {
     const val ENV_THUMB = 55f
     const val ENV_PITCH = 66f
     const val ENV_PILL_W = 120f
-    const val ENV_PILL_H = 29f
-    const val ENV_LABEL = 10f
+    const val ENV_PILL_H = 34f
+    const val ENV_LABEL = 17f
     const val ENV_ROW1_Y = 420f
     const val ENV_ROW2_Y = 520f
     const val ENV_LEFT = 20f
@@ -129,7 +131,7 @@ object Spec {
     const val HUD_HINT_W = 255f
     const val HUD_HINT_Y = 100f
     const val HUD_HINT_PAD = 12f
-    const val HUD_TEXT = 13f
+    const val HUD_TEXT = 18f
     const val HUD_COUNTER_W = 85f
     const val HUD_COUNTER_H = 24f
     const val HUD_COUNTER_Y = 962f
