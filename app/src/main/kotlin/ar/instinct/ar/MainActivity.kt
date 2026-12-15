@@ -40,6 +40,7 @@ import ar.instinct.core.ChromeTokens
 import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
 import ar.instinct.core.WindowShape
+import ar.instinct.core.WindowStrips
 
 /**
  * Single activity. Modes:
@@ -157,6 +158,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onOpenPanel = { openWindow(WindowKind.WEB, url = "https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onWindowAction = { window, icon -> handleWindowAction(window, icon) }
+            this.onWindowTab = { window, index -> selectTab(window, index) }
+            this.onWindowTabClose = { window, index -> closeTab(window, index) }
+            this.onWindowTrack = { window, fraction ->
+                Log.i(TAG, "track seek ${(fraction * 100).toInt()}% on ${window.id}")
+                videoContent.seekToFraction(fraction)
+            }
             this.onWindowClose = { window -> closeWindow(window) }
             this.onExitRequested = { finish() }
             this.onPanelScrub = { _, fraction ->
@@ -628,6 +635,79 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = overlay.scene.copy(desktop = next)
         }
         syncPanelContent()
+    }
+
+    /** The page each tab of a browser window stands for, in tab order. */
+    private val tabPages = HashMap<String, MutableList<String>>()
+
+    /** Pages a browser window's tabs open to when the window is made. */
+    private val tabDefaults = listOf(
+        "https://www.google.com",
+        "https://www.bbc.com/arabic",
+        "https://www.youtube.com"
+    )
+
+    private fun pagesOf(window: Window): MutableList<String> {
+        val existing = tabPages[window.id]
+        if (existing != null && existing.size == window.tabs.size) return existing
+        val fresh = ArrayList<String>(window.tabs.size)
+        window.tabs.indices.forEach { index ->
+            fresh.add(
+                if (index == 0) window.contentUrl ?: tabDefaults.first()
+                else tabDefaults.getOrElse(index) { tabDefaults.first() }
+            )
+        }
+        tabPages[window.id] = fresh
+        return fresh
+    }
+
+    /**
+     * A tap on a tab shows that tab's page. The new-tab control adds one at the end and selects it,
+     * so a tap never lands on a tab that does nothing.
+     */
+    private fun selectTab(window: Window, index: Int) {
+        val desktop = overlay.scene.desktop ?: return
+        val pages = pagesOf(window)
+        if (index == WindowStrips.NEW_TAB_INDEX) {
+            val url = tabDefaults.first()
+            pages.add(url)
+            val next = window.copy(
+                tabs = window.tabs + "تبويب ${window.tabs.size + 1}",
+                selectedTab = window.tabs.size,
+                contentUrl = url
+            )
+            overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+            panelContent.show(url)
+            syncPanelContent()
+            Log.i(TAG, "tab open total=${next.tabs.size} on ${window.id}")
+            return
+        }
+        val url = pages.getOrNull(index) ?: return
+        val next = window.copy(selectedTab = index, contentUrl = url)
+        overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+        panelContent.show(url)
+        syncPanelContent()
+        Log.i(TAG, "tab select $index $url on ${window.id}")
+    }
+
+    /** The cross on the selected tab closes it; closing the last tab closes the window. */
+    private fun closeTab(window: Window, index: Int) {
+        val desktop = overlay.scene.desktop ?: return
+        if (window.tabs.size <= 1) {
+            Log.i(TAG, "tab close last on ${window.id}")
+            closeWindow(window)
+            return
+        }
+        if (index !in window.tabs.indices) return
+        val pages = pagesOf(window)
+        pages.removeAt(index)
+        val labels = window.tabs.toMutableList().also { it.removeAt(index) }
+        val nextSelected = window.selectedTab.coerceIn(0, labels.size - 1)
+        val next = window.copy(tabs = labels, selectedTab = nextSelected, contentUrl = pages[nextSelected])
+        overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
+        panelContent.show(pages[nextSelected])
+        syncPanelContent()
+        Log.i(TAG, "tab close $index remaining=${labels.size} on ${window.id}")
     }
 
     /** Runs a glyph from a window's floating pill. */

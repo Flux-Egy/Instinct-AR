@@ -22,6 +22,7 @@ import ar.instinct.core.ScenePainter
 import ar.instinct.core.Spec
 import ar.instinct.core.Window
 import ar.instinct.core.WindowPainter
+import ar.instinct.core.WindowStrips
 import ar.instinct.core.WindowPart
 import ar.instinct.core.withYawDegrees
 
@@ -68,6 +69,12 @@ class OverlayView(context: Context) : View(context) {
 
     /** Fired when a glyph on a window's floating pill is tapped. */
     var onWindowAction: ((Window, PillIcon) -> Unit)? = null
+    /** Fired by a tap on a tab, with the tab's index or [WindowStrips.NEW_TAB_INDEX]. */
+    var onWindowTab: ((Window, Int) -> Unit)? = null
+    /** Fired by a tap on the close cross of the selected tab. */
+    var onWindowTabClose: ((Window, Int) -> Unit)? = null
+    /** Fired by a tap on the control bar's track, with the fraction of the clip it asks for. */
+    var onWindowTrack: ((Window, Float) -> Unit)? = null
 
     /** Fired by a window's close control, wherever the current chrome style draws it. */
     var onWindowClose: ((Window) -> Unit)? = null
@@ -407,6 +414,25 @@ class OverlayView(context: Context) : View(context) {
                     WindowPart.CLOSE -> {
                         Log.i(tag, "window close ${hit.window.id}")
                         onWindowClose?.invoke(hit.window)
+                    }
+                    WindowPart.TAB -> {
+                        val index = hit.tabIndex
+                        Log.i(tag, "window tab $index on ${hit.window.id}")
+                        if (index != null) onWindowTab?.invoke(hit.window, index)
+                    }
+                    WindowPart.TAB_CLOSE -> {
+                        Log.i(tag, "window tab close ${hit.window.selectedTab} on ${hit.window.id}")
+                        onWindowTabClose?.invoke(hit.window, hit.window.selectedTab)
+                    }
+                    WindowPart.CONTROL -> {
+                        val glyph = hit.glyph
+                        Log.i(tag, "window control $glyph on ${hit.window.id}")
+                        if (glyph != null) onWindowAction?.invoke(hit.window, glyph)
+                    }
+                    WindowPart.TRACK -> {
+                        val fraction = hit.fraction
+                        Log.i(tag, "window track $fraction on ${hit.window.id}")
+                        if (fraction != null) onWindowTrack?.invoke(hit.window, fraction)
                     }
                     WindowPart.DRAG, WindowPart.BODY -> {
                         if (!desktop.isFocused(hit.window.id)) {

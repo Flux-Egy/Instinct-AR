@@ -1,9 +1,17 @@
 package ar.instinct.core
 
 /** What a tap on a window hit. */
-enum class WindowPart { PILL_GLYPH, CLOSE, DRAG, BODY }
+enum class WindowPart { PILL_GLYPH, CLOSE, DRAG, BODY, TAB, TAB_CLOSE, CONTROL, TRACK }
 
-data class WindowHit(val window: Window, val part: WindowPart, val glyph: PillIcon? = null)
+data class WindowHit(
+    val window: Window,
+    val part: WindowPart,
+    val glyph: PillIcon? = null,
+    /** Which tab, or [WindowStrips.NEW_TAB_INDEX] for the new-tab control. */
+    val tabIndex: Int? = null,
+    /** Where along the control bar's track a tap landed, as a fraction of the clip. */
+    val fraction: Float? = null
+)
 
 /**
  * Paints the desktop's windows and answers what a tap on one means. Both answers come from the same
@@ -31,6 +39,23 @@ object WindowPainter {
         val glyphs = chrome.pillGlyphs(w)
         if (glyphIndex != null && glyphIndex in glyphs.indices) {
             return WindowHit(w, WindowPart.PILL_GLYPH, glyphs[glyphIndex])
+        }
+        // The strips come before the drag strip and the body: a tab is a control, not a place to
+        // start dragging the window by, and the same numbers draw them and answer for them.
+        chrome.topSlotRect(w)?.let { slot ->
+            if (slot.contains(x, y)) {
+                if (WindowStrips.hitTabClose(w, slot, x, y)) return WindowHit(w, WindowPart.TAB_CLOSE)
+                val tab = WindowStrips.hitTab(w, slot, x, y)
+                if (tab != null) return WindowHit(w, WindowPart.TAB, tabIndex = tab)
+            }
+        }
+        chrome.bottomSlotRect(w)?.let { slot ->
+            if (slot.contains(x, y)) {
+                val glyph = WindowStrips.hitControl(w, slot, x, y)
+                if (glyph != null) return WindowHit(w, WindowPart.CONTROL, glyph = glyph)
+                val fraction = WindowStrips.hitTrack(w, slot, x, y)
+                if (fraction != null) return WindowHit(w, WindowPart.TRACK, fraction = fraction)
+            }
         }
         return when {
             chrome.closeRect(w).contains(x, y) -> WindowHit(w, WindowPart.CLOSE)
