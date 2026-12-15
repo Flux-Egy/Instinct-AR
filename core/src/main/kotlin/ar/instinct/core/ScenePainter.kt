@@ -709,8 +709,11 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         c.clipRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS)
         val shade = alphaOf(Palette.BLACK, Spec.CURVATURE_SHADE * alpha)
         val clear = alphaOf(Palette.BLACK, 0f)
-        c.fillRectGradientH(p.left, p.top, p.centerX, p.bottom, shade, clear)
-        c.fillRectGradientH(p.centerX, p.top, p.right, p.bottom, clear, shade)
+        // Only the outer band curves away. Shading the whole half turned a white page into a
+        // glossy sheet with a shine down the middle.
+        val band = p.width * 0.16f
+        c.fillRectGradientH(p.left, p.top, p.left + band, p.bottom, shade, clear)
+        c.fillRectGradientH(p.right - band, p.top, p.right, p.bottom, clear, shade)
         c.restore()
     }
 
