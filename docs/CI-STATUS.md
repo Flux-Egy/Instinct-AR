@@ -154,8 +154,9 @@ passthrough on a real phone. See `docs/LIMITS.md`.
   analysisMs=…` line every two seconds, so frame rate is evidence from the log rather than a claim.
 - If the camera binds but never delivers a frame, a five second watchdog shows the same Arabic
   notice as a refused permission.
-- The environment menu shows a crop of each room instead of one generic picture per kind, and its
-  labels shrink to stay inside their own column.
+- The environment menu's slot crops go through the same rectilinear row mapping as the room, so a slot
+  shows the room the way the room itself is drawn. The crops and the label fitting came from feat/look;
+  this branch only changed how the panorama inside them is sampled.
 - Rooms are drawn through a rectilinear row mapping (`core/…/Equirect.kt`, covered by unit tests),
   which removes the squash toward the top and bottom of the frame.
 - A panel's real content now follows the turned frame: the page is placed from the scene the painter
