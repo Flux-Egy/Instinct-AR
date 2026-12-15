@@ -1,6 +1,7 @@
 package ar.instinct.ar
 
 import android.graphics.Bitmap
+import ar.instinct.core.BoxBlur
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
@@ -82,7 +83,7 @@ class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
     /** Blurs the sampled pixels and publishes them for the next draw. */
     private fun finish() {
         val blurStart = android.os.SystemClock.uptimeMillis()
-        boxBlur(pixels, width, height, RADIUS, PASSES)
+        BoxBlur.blur(pixels, width, height, RADIUS, PASSES, scratch)
         blurMs.addAndGet(android.os.SystemClock.uptimeMillis() - blurStart)
         val publishStart = android.os.SystemClock.uptimeMillis()
         back.setPixels(pixels, 0, width, 0, 0, width, height)
@@ -92,49 +93,6 @@ class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
         back = next
         bitmap = front
         publishMs.addAndGet(android.os.SystemClock.uptimeMillis() - publishStart)
-    }
-
-    private fun boxBlur(data: IntArray, width: Int, height: Int, radius: Int, passes: Int) {
-        val temp = scratch
-        repeat(passes) {
-            // horizontal
-            for (y in 0 until height) {
-                val row = y * width
-                for (x in 0 until width) {
-                    var r = 0
-                    var g = 0
-                    var b = 0
-                    var count = 0
-                    for (dx in -radius..radius) {
-                        val xx = (x + dx).coerceIn(0, width - 1)
-                        val c = data[row + xx]
-                        r += (c shr 16) and 0xFF
-                        g += (c shr 8) and 0xFF
-                        b += c and 0xFF
-                        count++
-                    }
-                    temp[row + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
-                }
-            }
-            // vertical
-            for (x in 0 until width) {
-                for (y in 0 until height) {
-                    var r = 0
-                    var g = 0
-                    var b = 0
-                    var count = 0
-                    for (dy in -radius..radius) {
-                        val yy = (y + dy).coerceIn(0, height - 1)
-                        val c = temp[yy * width + x]
-                        r += (c shr 16) and 0xFF
-                        g += (c shr 8) and 0xFF
-                        b += c and 0xFF
-                        count++
-                    }
-                    data[y * width + x] = (0xFF shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
-                }
-            }
-        }
     }
 
     companion object {
