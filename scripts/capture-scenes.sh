@@ -601,7 +601,15 @@ for yaw in 0 15 -15; do
   adb shell am force-stop ar.instinct.ar
   adb logcat -c || true
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw "$yaw" > logs/launch-windows-$yaw.txt 2>&1 || true
-  sleep 8
+  sleep 6
+  # The proof image has to contain the page, not an empty frame. Wait until the page says it painted
+  # rather than trusting a fixed sleep, and record whether it did.
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+    sleep 2
+  done
+  adb logcat -d -s InstinctWeb | grep "page finished" | tail -1 | sed "s/^/yaw $yaw: /" >> logs/window-tilt.txt 2>&1 || true
+  sleep 2
   adb exec-out screencap -p > "screenshots/window-tilt-$yaw.png" || true
   adb logcat -d -s InstinctAR | grep -E "anchor yaw|window page|tilt window" >> logs/window-tilt.txt 2>&1 || true
 done
@@ -670,6 +678,8 @@ window_quad = quad(wl, wt, wr - wl, wb - wt, tilt)
 content_corners = quad(cl, ct, cr - cl, cb - ct, tilt)
 print(f"yaw {yaw} tilt {tilt}: window {wl},{wt},{wr},{wb} content {cl},{ct},{cr},{cb} placed {w}x{h} at {px},{py}")
 print("window quad " + " ".join(f"({x:.1f},{y:.1f})" for x, y in window_quad))
+painted = sum(1 for line in open(sys.argv[1]).read().splitlines() if "page finished" in line)
+print(f"captures whose page reported it painted: {painted} of 3")
 turned = abs(yaw - (-15.0)) < 0.5
 moved = frames[0][1] - wl < -100
 placed_right = px == cl + inset and py == ct + inset
