@@ -17,8 +17,8 @@ logs() { adb logcat -d -s InstinctAR InstinctTouch > "logs/$1.txt" 2>&1 || true;
 stop() { adb shell am force-stop ar.instinct.ar; }
 
 # Window geometry, as MainActivity opens it (measured shapes: wide 500 x 285, phone 290 x 500):
-#   browser  500 x 285 at (288, 560)  -> frame x  38..538, y 417..702
-#   clip     296 x 232 at (168, 230)  -> frame x  20..316, y 114..346
+#   browser  500 x 285 at (288, 600)  -> frame x  38..538, y 457..742
+#   clip     296 x 232 at (150, 200)  -> frame x   2..298, y  84..316
 # Dark chrome draws the pill above a window; light chrome draws it below and puts a title bar on top.
 
 echo "== a window hosting a real page =="
@@ -32,15 +32,15 @@ launch windows-two
 shot windows-two
 logs windows-two-before
 # A tap on the clip window's own frame, clear of its content, brings it forward.
-adb shell input tap 300 340 || true
+adb shell input tap 250 310 || true
 sleep 2
 shot windows-two-raised
 logs windows-two-raised
 stop
 
 launch windows-two
-# Drag the browser by the handle bar inside its bottom edge: from (288, 695) up and left.
-adb shell input swipe 288 695 208 560 400 || true
+# Drag the browser by the handle bar inside its bottom edge: from (288, 735) up and left.
+adb shell input swipe 288 735 208 600 400 || true
 sleep 2
 shot windows-two-dragged
 logs windows-two-dragged
@@ -48,16 +48,16 @@ stop
 
 echo "== the floating pill drives the focused window: pause the clip, then close the page =="
 launch windows-two
-# Clip pill sits above the clip at y 88; the pause glyph is the second of six, at x 120.
-adb shell input tap 120 88 || true
+# Clip pill sits above the clip at y 58; the pause glyph is the second of six, at x 102.
+adb shell input tap 102 58 || true
 sleep 2
 shot windows-two-paused
 logs windows-two-paused
 stop
 
 launch windows-two
-# Browser pill sits above the browser at y 391; the red X is the last of four, at x 336.
-adb shell input tap 336 391 || true
+# Browser pill sits above the browser at y 431; the red X is the last of four, at x 336.
+adb shell input tap 336 431 || true
 sleep 2
 shot windows-two-closed
 logs windows-two-closed
@@ -79,16 +79,16 @@ echo "== the same windows in the light title-bar chrome =="
 launch windows-light
 shot windows-light
 logs windows-light-before
-# The clip's title bar sits at y 114..144: a tap there brings the clip to the front.
-adb shell input tap 168 130 || true
+# The clip's title bar sits at y 84..114: a tap there brings the clip to the front.
+adb shell input tap 150 100 || true
 sleep 2
 shot windows-light-raised
 logs windows-light-raised
 stop
 
 launch windows-light
-# The window buttons are at the trailing end of the title bar: close is centred at (520, 432).
-adb shell input tap 520 432 || true
+# The window buttons are at the trailing end of the title bar: close is centred at (520, 472).
+adb shell input tap 520 472 || true
 sleep 2
 shot windows-light-closed
 logs windows-light-closed
