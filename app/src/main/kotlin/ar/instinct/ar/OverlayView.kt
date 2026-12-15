@@ -48,6 +48,19 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when the environment menu selects a slot. */
     var onEnvironmentSelected: ((String) -> Unit)? = null
 
+    /** Fired after a panel has been moved or resized, so the arrangement can be saved. */
+    var onPanelGeometryChanged: (() -> Unit)? = null
+
+    private enum class Drag { NONE, MOVE, RESIZE }
+    private var drag = Drag.NONE
+    private var dragPanelId: String? = null
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragStartCenterX = 0f
+    private var dragStartCenterY = 0f
+    private var dragStartWidth = 0f
+    private var dragStartHeight = 0f
+
     /** The scene as it was last drawn, including the yaw shift applied to panels. */
     var drawnScene: Scene = Scene()
         private set
@@ -100,6 +113,60 @@ class OverlayView(context: Context) : View(context) {
         val index = base.pageIndex.coerceIn(0, pages.size - 1)
         val next = scene.copy(launcher = base.copy(pageIndex = index, tiles = pages[index]))
         if (next != scene) scene = next
+    }
+
+    /** Starts a move or a resize if the touch began on a panel's handle bar or corner bracket. */
+    private fun beginDrag(x: Float, y: Float) {
+        val focused = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull() ?: return
+        val handleY = focused.bottom - Spec.HANDLE_H
+        val onHandle = kotlin.math.abs(y - handleY) <= 14f &&
+            kotlin.math.abs(x - focused.centerX) <= Spec.HANDLE_W / 2f + 12f
+        val onBracket = kotlin.math.abs(x - focused.right) <= Spec.BRACKET_ARM + 10f &&
+            kotlin.math.abs(y - focused.bottom) <= Spec.BRACKET_ARM + 10f
+        drag = when {
+            onBracket -> Drag.RESIZE
+            onHandle -> Drag.MOVE
+            else -> Drag.NONE
+        }
+        if (drag == Drag.NONE) return
+        dragPanelId = focused.id
+        dragStartX = x
+        dragStartY = y
+        dragStartCenterX = focused.centerX
+        dragStartCenterY = focused.centerY
+        dragStartWidth = focused.width
+        dragStartHeight = focused.height
+    }
+
+    /** Applies the drag to the panel. Returns true when the panel actually changed. */
+    private fun updateDrag(x: Float, y: Float): Boolean {
+        if (drag == Drag.NONE) return false
+        val id = dragPanelId ?: return false
+        val dx = x - dragStartX
+        val dy = y - dragStartY
+        var changed = false
+        val panels = scene.panels.map { panel ->
+            if (panel.id != id) return@map panel
+            changed = true
+            when (drag) {
+                Drag.MOVE -> {
+                    val margin = 12f
+                    val cx = (dragStartCenterX + dx)
+                        .coerceIn(panel.width / 2f - margin + 0f, Spec.REF_W - panel.width / 2f + margin)
+                    val cy = (dragStartCenterY + dy)
+                        .coerceIn(panel.height / 2f, Spec.REF_H - panel.height / 2f)
+                    panel.copy(centerX = cx, centerY = cy)
+                }
+                Drag.RESIZE -> {
+                    val w = (dragStartWidth + dx).coerceAtLeast(Spec.MIN_PANEL_W)
+                    val h = (dragStartHeight + dy).coerceAtLeast(Spec.MIN_PANEL_H)
+                    panel.copy(width = w, height = h)
+                }
+                Drag.NONE -> panel
+            }
+        }
+        if (changed) scene = scene.copy(panels = panels)
+        return changed
     }
 
     /** Swipe left and right to change launcher page. */
@@ -159,6 +226,15 @@ class OverlayView(context: Context) : View(context) {
         if (event.action == MotionEvent.ACTION_DOWN) {
             downX = event.x / scale0
             downY = event.y / scale0
+            beginDrag(downX, downY)
+            return true
+        }
+        if (event.action == MotionEvent.ACTION_MOVE) {
+            updateDrag(event.x / scale0, event.y / scale0)
+            return true
+        }
+        if (event.action == MotionEvent.ACTION_CANCEL) {
+            drag = Drag.NONE
             return true
         }
         if (event.action != MotionEvent.ACTION_UP) return true
@@ -183,6 +259,15 @@ class OverlayView(context: Context) : View(context) {
         }
 
         val launcher = effective.launcher ?: return true
+        if (drag != Drag.NONE) {
+            val moved = updateDrag(x, y)
+            drag = Drag.NONE
+            if (moved) {
+                onPanelGeometryChanged?.invoke()
+                return true
+            }
+        }
+
         val dxSwipe = x - downX
         val dySwipe = y - downY
         if (kotlin.math.abs(dxSwipe) > 60f && kotlin.math.abs(dxSwipe) > kotlin.math.abs(dySwipe) * 1.5f) {
