@@ -44,3 +44,18 @@ are local renders, not CI, and not device captures.
 - The emulator job runs `scripts/capture-scenes.sh` (the emulator action executes each line of an inline script in its own shell, so loops must live in a file).
 - The first installed build crashed on launch with `java.lang.StackOverflowError` in `OverlayView.rebuildLauncher` / `OverlayView.setScene`. The `scene` setter called the merge, and the merge assigned `scene` again. Fixed with a re-entry guard plus an equality check; the emulator now logs the startup markers and stays up.
 - CI artifacts per run: `app-debug-apk`, `layout-previews`, `unit-test-results`, `emulator-screenshots` (screenshots plus `logs/`, including `crash.txt` and `logcat.txt`).
+
+## Update: panels with real content, drags, pill actions, persistence
+
+- A web panel shows a real page in a `WebView` above the painter, inset from the frame so the handle,
+  the corner bracket and the control pill stay draggable. The page is sized from the live scene and
+  re-synced on layout and after every drag; sizing it from `drawnScene` before the first draw hid it.
+- A video panel plays `assets/media/clip-demo.mp4`, an original clip made for this project. No frame
+  or pixel of the reference clips is in the repo.
+- Dragging the handle moves a panel, dragging the corner bracket resizes it from the opposite corner,
+  and the geometry is saved and reopened on the next launch. CI proves the reopen across a process
+  restart by comparing the content rectangle before and after.
+- Every glyph on the control pill acts: close, back, reload, expand and collapse on a web panel;
+  play or pause, rewind, forward, mute, expand, collapse and close on a video panel.
+- Each of those paths has its own CI capture and its own touch log line (`InstinctTouch`,
+  `InstinctAR: panel action`, `InstinctVideo`).

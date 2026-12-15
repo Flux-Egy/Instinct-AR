@@ -78,6 +78,18 @@ class PanelContentView(context: Context) : FrameLayout(context) {
         visibility = View.VISIBLE
     }
 
+    fun reload() {
+        web?.reload()
+    }
+
+    /** True when the page went back; false when there was nowhere to go. */
+    fun goBack(): Boolean {
+        val view = web ?: return false
+        if (!view.canGoBack()) return false
+        view.goBack()
+        return true
+    }
+
     fun clear() {
         currentUrl = null
         visibility = View.GONE

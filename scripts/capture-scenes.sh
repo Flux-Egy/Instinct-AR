@@ -130,6 +130,26 @@ done
 
 echo "== crash buffers =="
 cat logs/crash.txt || true
+echo "== video panel: plays, pauses, closes =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene videopanel > logs/launch-videopanel.txt 2>&1 || true
+sleep 7
+adb exec-out screencap -p > screenshots/videopanel.png || true
+adb logcat -d -s InstinctVideo > logs/video.txt 2>&1 || true
+# The media pill sits above a 480x300 panel centred at (288, 430): centre y 256, seven glyphs from
+# x 199.5 with a pitch of 29.5. Glyph 1 is play/pause, glyph 6 is the red close.
+adb shell input tap 229 256 || true
+sleep 2
+adb exec-out screencap -p > screenshots/videopanel-paused.png || true
+adb shell input tap 376 256 || true
+sleep 2
+adb exec-out screencap -p > screenshots/videopanel-closed.png || true
+adb logcat -d -s InstinctAR | grep "panel action" > logs/video-actions.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-videopanel.txt 2>&1 || true
+adb logcat -d > logs/logcat-videopanel.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== panel geometry survives a restart =="
 adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true

@@ -39,7 +39,7 @@ data class Panel(
         if (pillBelow) bottom + Spec.CONTROL_PILL_H / 2f + 6f else top - Spec.CONTROL_PILL_H / 2f - 6f
 
     fun pillIcons(): List<PillIcon> = when (kind) {
-        PanelKind.WEB -> listOf(PillIcon.BACK, PillIcon.RELOAD, PillIcon.EXPAND, PillIcon.COLLAPSE, PillIcon.CLOSE)
+        PanelKind.WEB -> listOf(PillIcon.BACK, PillIcon.RELOAD, PillIcon.EXPAND, PillIcon.CLOSE)
         else -> listOf(
             PillIcon.REWIND,
             if (playing) PillIcon.PLAY else PillIcon.PAUSE,

@@ -8,11 +8,14 @@ import android.graphics.Shader
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import kotlin.math.roundToInt
 import ar.instinct.core.Environments
 import ar.instinct.core.Gestures
 import ar.instinct.core.LauncherCatalog
 import ar.instinct.core.LauncherState
 import ar.instinct.core.LauncherTile
+import ar.instinct.core.Panel
+import ar.instinct.core.PillIcon
 import ar.instinct.core.Scene
 import ar.instinct.core.ScenePainter
 import ar.instinct.core.Spec
@@ -49,6 +52,9 @@ class OverlayView(context: Context) : View(context) {
 
     /** Fired when the environment menu selects a slot. */
     var onEnvironmentSelected: ((String) -> Unit)? = null
+
+    /** Fired when a glyph on the focused panel's control pill is tapped. */
+    var onPanelAction: ((Panel, PillIcon) -> Unit)? = null
 
     /** Fired after a panel has been moved or resized, so the arrangement can be saved. */
     var onPanelGeometryChanged: (() -> Unit)? = null
@@ -292,6 +298,24 @@ class OverlayView(context: Context) : View(context) {
             if (moved) {
                 Log.i(tag, "geometry settled rect=${rectOf()}")
                 onPanelGeometryChanged?.invoke()
+                return true
+            }
+        }
+
+        // The control pill: five or seven glyphs on a capsule attached to the focused panel. The
+        // pitch matches the painter so a tap lands on the glyph the user sees under his finger.
+        val pillPanel = effective.panels.lastOrNull { it.focused } ?: effective.panels.lastOrNull()
+        if (pillPanel != null) {
+            val icons = pillPanel.pillIcons()
+            val cy = pillPanel.pillCenterY()
+            val pillLeft = pillPanel.centerX - Spec.CONTROL_PILL_W / 2f
+            val pitch = (Spec.CONTROL_PILL_W - 28f) / (icons.size - 1).coerceAtLeast(1)
+            val insidePill = kotlin.math.abs(y - cy) <= Spec.CONTROL_PILL_H / 2f + 6f &&
+                x >= pillLeft - 8f && x <= pillLeft + Spec.CONTROL_PILL_W + 8f
+            if (insidePill) {
+                val index = ((x - (pillLeft + 14f)) / pitch).roundToInt().coerceIn(0, icons.size - 1)
+                Log.i(tag, "pill tap ${icons[index]} on ${pillPanel.id}")
+                onPanelAction?.invoke(pillPanel, icons[index])
                 return true
             }
         }

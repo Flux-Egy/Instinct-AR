@@ -1,0 +1,151 @@
+package ar.instinct.ar
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.util.Log
+import android.view.Surface
+import android.view.TextureView
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import java.io.File
+
+/**
+ * Real video inside a floating panel. The clip ships with the app as an original asset, so a panel
+ * that promises video shows video rather than a painted placeholder.
+ */
+class VideoPanelView(context: Context) : FrameLayout(context) {
+
+    private val texture = TextureView(context).apply {
+        layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                surface = Surface(st)
+                player?.setSurface(surface)
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                player?.setSurface(null)
+                surface?.release()
+                surface = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+        }
+    }
+
+    private var player: MediaPlayer? = null
+    private var surface: Surface? = null
+    private var assetName: String? = null
+    private var muted = false
+    private var pendingPlay = false
+
+    /** Reports position, duration and whether the clip is running, for the media bar. */
+    var onProgress: ((positionMs: Int, durationMs: Int, playing: Boolean) -> Unit)? = null
+
+    init {
+        addView(texture)
+        setBackgroundColor(0xFF101A20.toInt())
+    }
+
+    fun show(asset: String) {
+        if (assetName == asset && player != null) return
+        release()
+        assetName = asset
+        val file = copyAsset(asset) ?: run {
+            Log.i(TAG, "asset missing $asset")
+            return
+        }
+        val mp = MediaPlayer()
+        player = mp
+        try {
+            mp.setDataSource(file.absolutePath)
+            mp.isLooping = true
+            mp.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
+            mp.setOnPreparedListener {
+                Log.i(TAG, "video prepared $asset")
+                surface?.let { s -> it.setSurface(s) }
+                it.start()
+                pendingPlay = true
+                onProgress?.invoke(0, it.duration, true)
+            }
+            mp.setOnErrorListener { _, what, extra ->
+                Log.i(TAG, "video error $what $extra")
+                true
+            }
+            mp.prepareAsync()
+            visibility = VISIBLE
+        } catch (error: Exception) {
+            Log.i(TAG, "video failed ${error.javaClass.simpleName}")
+            release()
+        }
+    }
+
+    private fun copyAsset(asset: String): File? {
+        val out = File(context.cacheDir, asset.replace('/', '-'))
+        if (out.exists() && out.length() > 0) return out
+        return try {
+            context.assets.open(asset).use { input -> out.outputStream().use { input.copyTo(it) } }
+            out
+        } catch (error: Exception) {
+            Log.i(TAG, "asset copy failed ${error.javaClass.simpleName}")
+            null
+        }
+    }
+
+    /** True when the clip is running. */
+    fun isPlaying(): Boolean = player?.let { runCatching { it.isPlaying }.getOrDefault(false) } ?: false
+
+    fun togglePlay() {
+        val mp = player ?: return
+        runCatching {
+            if (mp.isPlaying) mp.pause() else mp.start()
+        }
+        publish()
+    }
+
+    fun seekBy(deltaMs: Int) {
+        val mp = player ?: return
+        val target = (runCatching { mp.currentPosition }.getOrDefault(0) + deltaMs)
+            .coerceIn(0, runCatching { mp.duration }.getOrDefault(0))
+        runCatching { mp.seekTo(target) }
+        publish()
+    }
+
+    fun setMuted(value: Boolean) {
+        muted = value
+        val volume = if (muted) 0f else 1f
+        player?.let { runCatching { it.setVolume(volume, volume) } }
+    }
+
+    fun isMuted(): Boolean = muted
+
+    /** Called on a timer by the activity so the media bar follows the clip. */
+    fun publish() {
+        val mp = player ?: return
+        val position = runCatching { mp.currentPosition }.getOrDefault(0)
+        val duration = runCatching { mp.duration }.getOrDefault(0)
+        onProgress?.invoke(position, duration, isPlaying())
+    }
+
+    fun release() {
+        player?.let { mp ->
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+        player = null
+        pendingPlay = false
+        onProgress?.invoke(0, 0, false)
+    }
+
+    fun destroy() {
+        release()
+    }
+
+    private companion object {
+        const val TAG = "InstinctVideo"
+    }
+}

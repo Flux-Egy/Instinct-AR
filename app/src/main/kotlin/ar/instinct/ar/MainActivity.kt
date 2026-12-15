@@ -30,6 +30,7 @@ import ar.instinct.core.Fixtures
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
+import ar.instinct.core.PillIcon
 import ar.instinct.core.Spec
 
 /**
@@ -53,6 +54,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var apps: AppRepository
     private lateinit var addedApps: AddedApps
     private lateinit var arrangement: ArrangementStore
+    private lateinit var videoContent: VideoPanelView
+    private var expandedFrom: Panel? = null
     private val backdrop = BackdropBlur()
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -139,6 +142,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
+            this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onPanelGeometryChanged = {
                 syncPanelContent()
                 this.scene.panels.firstOrNull { it.contentUrl != null }?.let { arrangement.save(it) }
@@ -153,11 +157,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             layoutParams = FrameLayout.LayoutParams(1, 1)
             visibility = View.GONE
         }
+        videoContent = VideoPanelView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
+        }
         root.addView(previewView)
         root.addView(overlay)
         // The page sits above the painter so it is visible and scrollable; the panel chrome is inset
         // clear of it, which leaves the handle, the bracket and the pill on the overlay for dragging.
         root.addView(panelContent)
+        root.addView(videoContent)
         setContentView(root)
         // The first sync in openWebPanel can run before the overlay has a width, so the page is
         // hidden then. The overlay's first layout, and every later one, brings it back.
@@ -184,6 +193,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.post { openWebPanel("https://example.com") }
         }
 
+        if (sceneName == "videopanel") {
+            // Capture aid: a panel playing the clip that ships with the app.
+            overlay.scene = Fixtures.launcher
+            overlay.post { openVideoPanel(VIDEO_ASSET) }
+        }
+
         if (sceneName == "addapps") {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
@@ -194,13 +209,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     /** Catalogue tiles that open a real page in a panel. */
     private val webTargets = mapOf(
         "browser" to "https://www.google.com",
-        "video" to "https://m.youtube.com",
         "short" to "https://www.tiktok.com",
         "photos-social" to "https://www.instagram.com",
         "chat" to "https://gemini.google.com"
     )
 
     private fun openForTile(tile: LauncherTile) {
+        if (tile.id == "video") {
+            openVideoPanel(VIDEO_ASSET)
+            return
+        }
         val url = webTargets[tile.id] ?: return
         openWebPanel(url)
     }
@@ -230,11 +248,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /** Keeps the real content view on top of the panel the painter draws, including the yaw shift. */
     private fun syncPanelContent() {
-        // Read the view's own scene: drawnScene is only filled in on the first draw, so reading it
-        // here hid the page every time this ran before that draw.
-        val panel = overlay.scene.panels.firstOrNull { it.contentUrl != null }
+        val panels = overlay.scene.panels
+        placeContent(panelContent, panels.firstOrNull { it.contentUrl != null }, "panel content")
+        placeContent(videoContent, panels.firstOrNull { it.kind == PanelKind.VIDEO }, "video content")
+    }
+
+    /** Puts a real content view exactly over the panel the painter draws for it. */
+    private fun placeContent(view: View, panel: Panel?, label: String) {
         if (panel == null || overlay.width == 0) {
-            panelContent.visibility = View.GONE
+            view.visibility = View.GONE
             return
         }
         val scale = overlay.width / Spec.REF_W
@@ -246,7 +268,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val top = (panel.top * scale).toInt() + sideInset
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
-        val current = panelContent.layoutParams as? FrameLayout.LayoutParams
+        val current = view.layoutParams as? FrameLayout.LayoutParams
         // Only touch the layout when something actually moved. Assigning the same params back makes
         // the parent lay out again, which called this again, which laid out again: a relayout storm.
         if (current == null || current.width != w || current.height != h ||
@@ -255,10 +277,101 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             val params = FrameLayout.LayoutParams(w, h)
             params.leftMargin = left
             params.topMargin = top
-            panelContent.layoutParams = params
-            Log.i(TAG, "panel content ${w}x$h at $left,$top")
+            view.layoutParams = params
+            Log.i(TAG, "$label ${w}x$h at $left,$top")
         }
-        if (panelContent.visibility != View.VISIBLE) panelContent.visibility = View.VISIBLE
+        if (view.visibility != View.VISIBLE) view.visibility = View.VISIBLE
+    }
+
+    /** Opens the clip that ships with the app inside a floating panel. */
+    private fun openVideoPanel(asset: String) {
+        val saved = if (sceneName == null) arrangement.load() else null
+        val panel = Panel(
+            id = "clip",
+            kind = PanelKind.VIDEO,
+            centerX = saved?.centerX ?: (Spec.REF_W / 2f),
+            centerY = saved?.centerY ?: 430f,
+            width = saved?.width ?: 480f,
+            height = saved?.height ?: 300f,
+            focused = true,
+            barActive = true,
+            playing = true
+        )
+        overlay.scene = overlay.scene.copy(panels = listOf(panel), launcher = null)
+        videoContent.onProgress = { position, duration, playing ->
+            val panels = overlay.scene.panels
+            val current = panels.firstOrNull { it.kind == PanelKind.VIDEO }
+            if (current != null) {
+                val progress = if (duration > 0) position.toFloat() / duration else 0f
+                val next = current.copy(
+                    progress = progress,
+                    playing = playing,
+                    muted = videoContent.isMuted()
+                )
+                if (next != current) {
+                    overlay.scene = overlay.scene.copy(
+                        panels = panels.map { if (it.id == current.id) next else it }
+                    )
+                }
+            }
+        }
+        videoContent.show(asset)
+        overlay.removeCallbacks(progressTick)
+        overlay.post(progressTick)
+        syncPanelContent()
+    }
+
+    private val progressTick = object : Runnable {
+        override fun run() {
+            videoContent.publish()
+            overlay.postDelayed(this, 500)
+        }
+    }
+
+    /** Runs a glyph from the focused panel's control pill. */
+    private fun handlePanelAction(panel: Panel, icon: PillIcon) {
+        Log.i(TAG, "panel action $icon on ${panel.id}")
+        when (icon) {
+            PillIcon.CLOSE -> closePanel()
+            PillIcon.BACK -> if (!panelContent.goBack()) closePanel()
+            PillIcon.RELOAD -> panelContent.reload()
+            PillIcon.PLAY, PillIcon.PAUSE -> videoContent.togglePlay()
+            PillIcon.REWIND -> videoContent.seekBy(-10_000)
+            PillIcon.FORWARD -> videoContent.seekBy(10_000)
+            PillIcon.MUTE, PillIcon.VOLUME -> videoContent.setMuted(!videoContent.isMuted())
+            PillIcon.EXPAND -> setPanelExpanded(true)
+            PillIcon.COLLAPSE -> setPanelExpanded(false)
+        }
+        syncPanelContent()
+    }
+
+    /** Expands the focused panel to most of the frame, and puts it back where it was. */
+    private fun setPanelExpanded(expand: Boolean) {
+        val panels = overlay.scene.panels
+        val panel = panels.firstOrNull { it.focused } ?: return
+        val next = if (expand) {
+            if (expandedFrom == null) expandedFrom = panel
+            panel.copy(
+                centerX = Spec.REF_W / 2f,
+                centerY = Spec.REF_H / 2f - 40f,
+                width = Spec.REF_W - 40f,
+                height = Spec.REF_H - 300f
+            )
+        } else {
+            expandedFrom ?: return
+        }
+        if (!expand) expandedFrom = null
+        overlay.scene = overlay.scene.copy(panels = panels.map { if (it.id == panel.id) next else it })
+    }
+
+    /** Takes the panel away and gives the launcher its frame back. */
+    private fun closePanel() {
+        overlay.removeCallbacks(progressTick)
+        videoContent.release()
+        panelContent.clear()
+        expandedFrom = null
+        overlay.scene = overlay.scene.copy(panels = emptyList(), launcher = Fixtures.launcher.launcher)
+        syncPanelContent()
     }
 
     /** Lists the apps on the device so the user can put his own into the launcher. */
@@ -400,12 +513,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onDestroy() {
+        overlay.removeCallbacks(progressTick)
+        videoContent.release()
+        videoContent.destroy()
         panelContent.destroy()
         super.onDestroy()
     }
 
     companion object {
         private const val TAG = "InstinctAR"
+        private const val VIDEO_ASSET = "media/clip-demo.mp4"
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
     }

@@ -148,7 +148,7 @@ class LayoutSpecTest {
     @Test
     fun webPanelsCarryBrowserChromeAndVideoPanelsCarryMediaChrome() {
         val web = Panel("w", PanelKind.WEB, 288f, 500f)
-        assertEquals(listOf(PillIcon.BACK, PillIcon.RELOAD, PillIcon.EXPAND, PillIcon.COLLAPSE, PillIcon.CLOSE), web.pillIcons())
+        assertEquals(listOf(PillIcon.BACK, PillIcon.RELOAD, PillIcon.EXPAND, PillIcon.CLOSE), web.pillIcons())
         val video = Panel("v", PanelKind.VIDEO, 288f, 500f, playing = true, muted = true)
         assertEquals(7, video.pillIcons().size)
         assertEquals(PillIcon.PLAY, video.pillIcons()[1])
