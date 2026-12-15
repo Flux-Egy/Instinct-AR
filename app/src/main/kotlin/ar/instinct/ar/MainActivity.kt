@@ -1179,11 +1179,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         private const val ANALYSIS_H = 480
 
         /**
-         * How often the backdrop may take a frame: 33 ms, so it can keep up with a 30 fps camera.
-         * This was 66 ms, which accepted every second frame of a 28 fps stream and halved the
-         * picture to 13 fps for no reason but arithmetic; the work per frame is 12 ms at 96x170.
+         * How often the backdrop may take a frame: 16 ms, under a 60 fps camera's gap, so a 30 or 60
+         * fps stream is followed frame for frame and only a faster one is halved. This was 66 ms,
+         * which accepted every second frame of a 28 fps stream and halved the picture to 13 fps for
+         * no reason but arithmetic; a frame now costs 5.4 ms at 96x170 (run 49572195351).
          */
-        private const val BACKDROP_INTERVAL_MS = 33L
+        private const val BACKDROP_INTERVAL_MS = 16L
         private const val STATS_INTERVAL_MS = 2000L
         private const val CAMERA_WATCHDOG_MS = 5000L
 

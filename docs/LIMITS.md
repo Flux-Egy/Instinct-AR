@@ -71,8 +71,10 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   camera is what limits it. A 48x85 backdrop costs 4.4 ms a frame and looks the same in a capture,
   because the backdrop only ever shows through frosted glass.
 - The throttle used to be 66 ms, which accepted every second frame of a 28 fps stream and turned the
-  backdrop into a 13 fps picture for no reason but arithmetic. It is 33 ms now, so a 30 fps camera is
-  followed frame for frame and a 60 fps one is halved deliberately.
+  backdrop into a 13 fps picture for no reason but arithmetic. The blur then took 12.6 ms of a 32.2 ms
+  frame on a slow emulator host (run 49566594349); with a running sum it takes 0.6 ms and a whole
+  frame 5.4 ms (run 49572195351). The interval is 16 ms now, under a 60 fps camera's gap, so a 30 or
+  60 fps stream is followed frame for frame.
 - On a phone the same arithmetic holds with a better camera: the ceiling is the camera's 30 fps, not
   the sampling or the drawing.
 
