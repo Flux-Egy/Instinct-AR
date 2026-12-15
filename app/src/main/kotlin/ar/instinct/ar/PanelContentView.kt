@@ -32,19 +32,21 @@ class PanelContentView(context: Context) : FrameLayout(context) {
     fun show(url: String) {
         if (currentUrl == url && web != null) return
         currentUrl = url
-        val view = web ?: WebView(context).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadWithOverviewMode = true
-            settings.useWideViewPort = true
-            webViewClient = WebViewClient()
-            setBackgroundColor(Color.WHITE)
-            layoutParams = LayoutParams(
+        // `also`, not `apply`: inside apply the receiver is the WebView, so addView(this) made the
+        // WebView its own child and the view tree walked itself until the stack died.
+        val view = web ?: WebView(context).also { created ->
+            created.settings.javaScriptEnabled = true
+            created.settings.domStorageEnabled = true
+            created.settings.loadWithOverviewMode = true
+            created.settings.useWideViewPort = true
+            created.webViewClient = WebViewClient()
+            created.setBackgroundColor(Color.WHITE)
+            created.layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            addView(this)
-            web = this
+            if (created.parent == null) addView(created)
+            web = created
         }
         view.loadUrl(url)
         visibility = View.VISIBLE

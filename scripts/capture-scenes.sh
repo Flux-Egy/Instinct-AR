@@ -29,6 +29,18 @@ for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud
   adb shell am force-stop ar.instinct.ar
 done
 
+echo "== tap the browser tile and capture the panel it opens =="
+adb logcat -c || true
+adb shell am force-stop ar.instinct.ar
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
+sleep 5
+# Launcher grid in the 576-wide reference frame: second row, second tile is the browser.
+adb shell input tap 154 470 || true
+sleep 8
+adb exec-out screencap -p > screenshots/webpanel-tap.png || true
+adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 for envslot in beach night-forest snow desert lounge stars lake dark-room day-forest; do
   adb logcat -c || true
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher --es env "$envslot" > "logs/launch-env-$envslot.txt" 2>&1 || true
