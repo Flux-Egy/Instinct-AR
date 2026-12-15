@@ -86,14 +86,14 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 | Video panel plays | scene `videopanel` | `videopanel.png`, `logs/video.txt` |
 | Panel pill: play or pause | tap glyph 1 | `videopanel-paused.png`, `logs/video-actions.txt` |
 | Panel pill: close | tap the red X | `videopanel-closed.png` |
-| Web panel: loading state | page pointed at a listener that accepts and never answers | `web-loading.png`, `logs/web-loading.txt` |
+| Web panel: loading state | emulator link capped to a GSM profile so a real page takes seconds | `web-loading.png`, `logs/web-loading.txt`, `logs/web-loading-network.txt` |
 | Web panel: unreachable page, then retry | page pointed at a refused port, then tap the retry control | `web-error.png`, `web-error-retry.png`, `logs/web-error-retry.txt` |
 | Web panel: a real page scrolls | swipe inside the content rectangle | `web-scrolled.png`, `logs/web-scrolled.txt` (`web metric y=`) |
 | Web panel: a real page zooms | double tap on a page that lays out wider than the panel | `web-zoomed.png`, `logs/web-zoomed.txt` (`scale=`) |
 | Video panel: mute and unmute | tap the volume glyph twice | `video-muted.png`, `video-unmuted.png`, `logs/video-muted.txt` |
 | Video panel: seek forward and back | tap the forward glyph, then rewind | `video-seek-forward.png`, `video-seek-back.png`, `logs/video-seek-forward.txt` |
 | Video panel: a clip that will not play | clip extra pointing at a missing asset | `video-error.png`, `logs/video-error.txt` |
-| An installed app inside a panel | scene `apppanel` with `pkg`, plus a long press on a picker row | `app-panel.png`, `logs/app-panel.txt`, `logs/app-panel-displays.txt` |
+| An installed app inside a panel | scene `apppanel` with `pkg`; records the platform's refusal and the panel's own Arabic fallback | `app-panel.png`, `logs/app-panel.txt`, `logs/app-panel-displays.txt` |
 
 ## Update: touch, for a phone held in the hand
 
@@ -149,7 +149,8 @@ actually produced instead of inferring it from a picture.
   changes, which is what makes the scroll and zoom captures evidence rather than a picture.
 - A video panel says `تعذّر تشغيل الفيديو` when the clip will not play, with `إعادة المحاولة`, and
   logs `video mute on|off`, `video seek <from>-><to> of <duration>` and `video play|pause at <ms>`.
-- An installed app can run inside a panel: the app gets a virtual display of its own and the panel
-  shows that display. `logs/app-panel-displays.txt` records which display the app resumed on and
-  whether this app stayed resumed on the phone's own display. See `docs/LIMITS.md` for the apps
-  this does not work for.
+- An installed app inside a panel: the panel creates a virtual display and asks the system to run
+  the app there. On Android 14 the system refuses that launch for an ordinary app, and
+  `logs/app-panel.txt` records the refusal verbatim, so the claim is evidence rather than a guess.
+  The panel then shows its own Arabic fallback with a control that opens the app on the full screen,
+  and `app-panel.png` is that state. See `docs/LIMITS.md`.

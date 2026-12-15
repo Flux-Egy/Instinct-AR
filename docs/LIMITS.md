@@ -34,11 +34,15 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   as if it were the page.
 - Zoom: pinch is enabled but only double-tap zoom is proven in CI, because `adb shell input` cannot
   make a two-finger gesture. Pinch on a real phone is UNKNOWN until someone tries it.
-- An app inside a panel renders on a virtual display. An app that is not resizable, an app whose
-  window is marked secure (most video apps), and an app that refuses another display either do not
-  launch there or render nothing. The panel then says `التطبيق لا يظهر داخل اللوحة` and offers
-  `افتحه على الشاشة`, so the path is never a dead end. Which apps work is per app and is not
-  claimed in advance.
+- An app inside a panel is refused by the platform, not by this app. Android does not let an
+  ordinary app start another app's activity on a virtual display: the launch comes back as
+  `Permission Denial: starting Intent ... with launchDisplayId=N`, which is the rule the AOSP change
+  "Further restrict activity launch on virtual displays" introduced. The panel is built and stays
+  reachable as the capture scene `apppanel`, and when the launch is refused it says
+  `التطبيق لا يظهر داخل اللوحة` in Arabic with a control that opens the app on the full screen. It is
+  deliberately not offered anywhere in the interface, because a control that can only fail is worse
+  than no control. If a future platform or a system-signed build allows the launch, the same panel
+  shows the app; nothing else has to change.
 - Keys and gestures inside a panel-hosted app are the app's own; the interface does not forward
   back to it. Back closes the panel, which also stops the app on that display.
 

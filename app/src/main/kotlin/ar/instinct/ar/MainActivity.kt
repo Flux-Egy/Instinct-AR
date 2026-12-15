@@ -561,19 +561,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         list.adapter = adapter
         val dialog = AlertDialog.Builder(this)
             .setTitle("إضافة تطبيقات")
-            .setMessage("اضغط مطوّلاً على تطبيق لفتحه داخل لوحة")
             .setView(list)
             .setNegativeButton("إغلاق", null)
             .create()
-        // A long press on a row opens that app inside a panel, which is where the platform allows
-        // an installed app to be shown without leaving the interface.
-        list.setOnItemLongClickListener { _, _, position, _ ->
-            val packageName = installed[position].packageName
-            Log.i(TAG, "picker open in panel $packageName")
-            dialog.dismiss()
-            openAppPanel(packageName)
-            true
-        }
         list.setOnItemClickListener { _, _, position, _ ->
             val packageName = installed[position].packageName
             if (packageName in pinned) {

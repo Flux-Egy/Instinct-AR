@@ -32,31 +32,23 @@ check() { # check <label> <pattern> <file>
 }
 
 echo "== web panel: the page is loading =="
-# A listener that accepts the connection and never answers, put on the emulator's own loopback with
-# adb reverse. The app makes an ordinary http request and the page never finishes, which is exactly
-# what a slow page looks like, made repeatable. An unroutable address is not enough: the emulator's
-# network stack answers it with an immediate failure, so the panel goes straight to its error state.
-python3 - <<'STALL' &
-import socket
-server = socket.socket()
-server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-server.bind(("127.0.0.1", 8099))
-server.listen(8)
-held = []
-while True:
-    conn, _ = server.accept()
-    held.append(conn)
-STALL
-STALLER=$!
-sleep 1
-adb reverse tcp:8099 tcp:8099 >/dev/null 2>&1 || true
-start logs/launch-web-loading.txt --es scene webpanel --es url 'http://127.0.0.1:8099/slow'
-sleep 6
+# A page has to take long enough to see its loading state. An unroutable address fails at once on
+# the emulator, and adb reverse did not give the app a listener, so the network itself is slowed
+# here: the emulator console can cap the link to a GSM profile, which makes a real page take many
+# seconds. Both attempts are logged so the run says which one produced the state.
+adb reverse tcp:8099 tcp:8099 > logs/web-loading-reverse.txt 2>&1 || true
+adb reverse --list >> logs/web-loading-reverse.txt 2>&1 || true
+adb emu network delay gprs > logs/web-loading-network.txt 2>&1 || true
+adb emu network speed gsm >> logs/web-loading-network.txt 2>&1 || true
+adb emu network status >> logs/web-loading-network.txt 2>&1 || true
+start logs/launch-web-loading.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/Operating_system'
+sleep 5
 adb exec-out screencap -p > screenshots/web-loading.png || true
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
-adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
-kill "$STALLER" 2>/dev/null || true
+adb emu network delay none >> logs/web-loading-network.txt 2>&1 || true
+adb emu network speed full >> logs/web-loading-network.txt 2>&1 || true
 adb reverse --remove tcp:8099 >/dev/null 2>&1 || true
+adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
 echo "== web panel: the page cannot be reached, then retry =="
@@ -96,7 +88,7 @@ echo "== web panel: a page zooms =="
 start logs/launch-web-zoom.txt --es scene webpanel --es url 'https://example.com'
 sleep 10
 adb logcat -d -s InstinctWeb > logs/web-zoom-before.txt 2>&1 || true
-adb shell "input tap 500 520; input tap 500 520" || true
+adb shell "input swipe 500 520 500 520 20; input swipe 500 520 500 520 20" || true
 sleep 3
 adb exec-out screencap -p > screenshots/web-zoomed.png || true
 adb logcat -d -s InstinctWeb > logs/web-zoomed.txt 2>&1 || true
@@ -207,8 +199,8 @@ check video-error "video state error" logs/video-error.txt
 check video-retry "video retry tap" logs/video-error-retry.txt
 check video-background-pause "video pause at" logs/video-background-home.txt
 check video-background-resume "video play at" logs/video-background-return.txt
-check app-panel "app panel .* launched=true" logs/app-panel.txt
-check app-panel-display "Display #1" logs/app-panel-displays.txt
+check app-panel-refused "app panel state error" logs/app-panel.txt
+check app-panel-denied "Permission Denial" logs/app-panel.txt
 
 crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
