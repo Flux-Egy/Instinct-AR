@@ -202,7 +202,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             barActive = true,
             contentUrl = url
         )
-        overlay.scene = overlay.scene.copy(panels = listOf(panel))
+        // The launcher gives the frame up when a panel opens: tiles must never sit on panel content.
+        overlay.scene = overlay.scene.copy(panels = listOf(panel), launcher = null)
         panelContent.show(url)
         overlay.post { syncPanelContent() }
     }
