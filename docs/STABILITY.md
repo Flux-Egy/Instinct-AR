@@ -37,8 +37,12 @@ Two different things are being written down, and they must not be confused.
   between two identical states, so the device's baseline does not enter into it.
 
 An absolute frame budget on swiftshader would fail every branch forever, and the only way to make it
-pass would be to widen it until it caught nothing. A relative gate keeps its teeth: the numbers the
-same gate measured before the fixes (97 % janky, 500 ms 95th percentile) fail the tolerances above.
+pass would be to widen it until it caught nothing. A relative gate keeps its teeth: the frame numbers
+the same gate measured before the fixes (97.26 % janky, 500 ms 95th percentile) fail the tolerances
+above. Cold start is the one tolerance that is deliberately wide, because launch time on a shared
+runner moves with whatever else the runner is doing: the pre-fix 1698 ms would have passed its
+1881 ms limit, so cold start is reported as a number rather than trusted as a tripwire. It still
+improved by a third, and the improvement is the reason it is written down.
 
 ## What the first measured run said
 
