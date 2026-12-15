@@ -107,8 +107,11 @@ class OverlayView(context: Context) : View(context) {
      * can never sit at a rectangle the chrome has already left behind.
      */
     fun currentScene(): Scene {
-        val turned = scene.withYawDegrees(yawDeg, ScenePainter.panelPixelsPerDegree())
-        return if (environment == null) turned else turned.copy(environment = environment, yawDeg = yawDeg)
+        // The turned scene carries the turn it was turned by. Without this the windows moved with the
+        // head while the scene still reported yaw 0, and anything reading the scene (the anchor line,
+        // a capture check) was told the room had not moved.
+        val turned = scene.withYawDegrees(yawDeg, ScenePainter.panelPixelsPerDegree()).copy(yawDeg = yawDeg)
+        return if (environment == null) turned else turned.copy(environment = environment)
     }
 
     var scene: Scene = Scene()
