@@ -182,6 +182,8 @@ tap 520 472
 sleep 2
 shot windows-light-closed
 logs windows-light-closed
-need logs/windows-light-closed.txt "window close win-clip" "the title bar's close did not close the clip"
+# (520,472) is the trailing end of the title bar of the window that is in front, which in this scene is
+# the browser, not the clip: the tap closes the browser and says so.
+need logs/windows-light-closed.txt "window close win-browser" "the title bar's close did not close the window it sits on"
 stop
 

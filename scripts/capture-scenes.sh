@@ -570,9 +570,12 @@ adb logcat -d -b crash > logs/crash-corner.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 echo "== a page scrolls inside its panel and the panel stays put =="
+# The webscroll scene no longer exists: this step was launching a scene the app does not handle, so the
+# launcher came up, there was no panel and no placement line. The panel path is still reachable through
+# the webpanel scene with a url, and the scroll page ships with the app.
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
-adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webscroll > logs/launch-scroll.txt 2>&1 || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel --es url 'file:///android_asset/pages/scroll.html' > logs/launch-scroll.txt 2>&1 || true
 sleep 7
 shot scroll-before
 for attempt in $(seq 1 20); do
