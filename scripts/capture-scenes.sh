@@ -684,7 +684,11 @@ turned = abs(yaw - (-15.0)) < 0.5
 moved = frames[0][1] - wl < -100
 placed_right = px == cl + inset and py == ct + inset
 contained = all(inside(window_quad, p) for p in content_corners)
-if not turned:
+if painted == 0:
+    # A run where the page never painted proves the frame leans and nothing about the page. One of the
+    # three is enough; none of them is not evidence.
+    print("MISMATCH: the page never painted, so these captures show a frame and not the page inside it")
+elif not turned:
     print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected -15)")
 elif not moved:
     print(f"MISMATCH: the window did not move with the room ({wl} at -15 degrees, {frames[0][1]} at 0)")
@@ -694,7 +698,7 @@ elif not contained:
     print("MISMATCH: the page left the window it belongs to")
 else:
     print("the page leans with its window and stays inside it")
-raise SystemExit(0 if (turned and moved and placed_right and contained) else 1)
+raise SystemExit(0 if (painted > 0 and turned and moved and placed_right and contained) else 1)
 PY
 tilt_fail=$?
 echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
