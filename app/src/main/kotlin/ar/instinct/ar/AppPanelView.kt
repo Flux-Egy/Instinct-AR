@@ -42,14 +42,14 @@ class AppPanelView(context: Context) : FrameLayout(context) {
                 st.setDefaultBufferSize(width.coerceAtLeast(1), height.coerceAtLeast(1))
                 // The surface arrives after open() on a fresh view, so the launch happens here when
                 // there was nothing to render onto yet.
-                packageName?.let { pkg -> if (display == null) launch(pkg, width, height) }
+                packageName?.let { pkg -> if (virtualDisplay == null) launch(pkg, width, height) }
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                 val w = width.coerceAtLeast(1)
                 val h = height.coerceAtLeast(1)
                 st.setDefaultBufferSize(w, h)
-                display?.resize(w, h, densityDpi())
+                virtualDisplay?.resize(w, h, densityDpi())
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -63,7 +63,7 @@ class AppPanelView(context: Context) : FrameLayout(context) {
         }
     }
 
-    private var display: VirtualDisplay? = null
+    private var virtualDisplay: VirtualDisplay? = null
     private var surface: Surface? = null
     private var packageName: String? = null
     private var running = false
@@ -170,7 +170,6 @@ class AppPanelView(context: Context) : FrameLayout(context) {
         }
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
-        target.setDefaultBufferSize(w, h)
         releaseDisplay()
         val manager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (manager == null) {
@@ -201,7 +200,7 @@ class AppPanelView(context: Context) : FrameLayout(context) {
             setError("no display")
             return
         }
-        display = created
+        virtualDisplay = created
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             val options = ActivityOptions.makeBasic()
@@ -225,8 +224,8 @@ class AppPanelView(context: Context) : FrameLayout(context) {
     }
 
     private fun releaseDisplay() {
-        display?.release()
-        display = null
+        virtualDisplay?.release()
+        virtualDisplay = null
         running = false
     }
 
