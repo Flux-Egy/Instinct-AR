@@ -95,38 +95,53 @@ logs windows-light-closed
 stop
 
 echo "== the browser window's tab strip and address bar =="
-# Light chrome: a 30 tall title bar, then the 26 tall tab strip, then the address band and the page.
-# The browser window is 500 x 285 at (288, 560), so its frame is x 38..538, y 417..702, the strip is
-# y 447..473, and three equal 86 wide tabs start at x 49: centres 92, 182, 272, plus at 330.
+# The taps below use the coordinates the app itself logged, not numbers copied from a comment: a tab
+# that moved would otherwise be a tap that quietly missed, which is exactly what happened on the
+# first attempt at this step.
 launch windows-light
 shot strip-before
 logs strip-before
-adb shell input tap 182 460 || true
+strip=$(grep -o "strip win-browser tabs .*" logs/strip-before.txt | tail -1)
+tab2=$(echo "$strip" | sed -E 's/.*[ ]1:([0-9]+),([0-9]+).*/,/')
+plus=$(echo "$strip" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+echo "strip before: $strip" > logs/strip-coords.txt
+echo "tab2=$tab2 plus=$plus" >> logs/strip-coords.txt
+adb shell input tap ${tab2%,*} ${tab2#*,} || true
 sleep 5
 shot strip-second-tab
-adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-second-tab.txt 2>&1 || true
-adb shell input tap 330 460 || true
+logs strip-second-tab
+strip2=$(grep -o "strip win-browser tabs .*" logs/strip-second-tab.txt | tail -1)
+plus2=$(echo "$strip2" | sed -E 's/.*plus ([0-9]+),([0-9]+).*/,/')
+echo "strip after the second tab: $strip2" >> logs/strip-coords.txt
+adb shell input tap ${plus2%,*} ${plus2#*,} || true
 sleep 4
 shot strip-new-tab
-adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-new-tab.txt 2>&1 || true
-# With four tabs the strip is full, so the fourth tab's close cross sits at x 396 on the same row.
-adb shell input tap 396 460 || true
+logs strip-new-tab
+strip3=$(grep -o "strip win-browser tabs .*" logs/strip-new-tab.txt | tail -1)
+cross3=$(echo "$strip3" | sed -E 's/.*cross ([0-9]+),([0-9]+).*/,/')
+echo "strip after the plus: $strip3" >> logs/strip-coords.txt
+adb shell input tap ${cross3%,*} ${cross3#*,} || true
 sleep 3
 shot strip-tab-closed
-adb logcat -d -s InstinctAR InstinctTouch InstinctAddress > logs/strip-tab-closed.txt 2>&1 || true
+logs strip-tab-closed
+echo "strip after the close: $(grep -o 'strip win-browser tabs .*' logs/strip-tab-closed.txt | tail -1)" >> logs/strip-coords.txt
 adb logcat -d -b crash > logs/crash-strips.txt 2>&1 || true
 stop
 
 echo "== the media window's control bar =="
 launch windows-light
-# The clip window is 296 x 232 at (168, 230), so its frame is x 20..316, y 114..346 and the control
-# bar is the 30 tall band at its bottom: rewind at 43, play or pause at 73, forward at 103, mute at 133.
 shot controlbar-before
-adb shell input tap 73 331 || true
+logs controlbar-before
+ctl=$(grep -o "control win-clip glyphs .*" logs/controlbar-before.txt | tail -1)
+play=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+2)}')
+mute=$(echo "$ctl" | awk '{for(i=1;i<=NF;i++) if($i=="glyphs") print $(i+4)}')
+echo "control bar: $ctl" > logs/controlbar-coords.txt
+echo "play=$play mute=$mute" >> logs/controlbar-coords.txt
+adb shell input tap ${play%,*} ${play#*,} || true
 sleep 3
 shot controlbar-paused
 adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-paused.txt 2>&1 || true
-adb shell input tap 133 331 || true
+adb shell input tap ${mute%,*} ${mute#*,} || true
 sleep 2
 shot controlbar-muted
 adb logcat -d -s InstinctAR InstinctTouch InstinctVideo > logs/controlbar-muted.txt 2>&1 || true

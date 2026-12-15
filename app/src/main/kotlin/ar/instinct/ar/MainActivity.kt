@@ -633,6 +633,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         )
         overlay.scene = overlay.scene.copy(desktop = desktop.open(window), panels = emptyList(), launcher = null)
         Log.i(TAG, "window open $id ${rect[2].toInt()}x${rect[3].toInt()} at ${(rect[0] + shift).toInt()},${(rect[1] + shift).toInt()}")
+        logStripGeometry(window)
         if (url != null) panelContent.show(url)
         if (asset != null) startClip(asset, id)
         overlay.post { syncPanelContent() }
@@ -670,6 +671,35 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = overlay.scene.copy(desktop = next)
         }
         syncPanelContent()
+    }
+
+    /**
+     * Writes down where the strips drew their controls, so a run taps the numbers the app actually
+     * used rather than numbers copied from a comment. A tab that moved is a tap that would have
+     * missed, and this is how that cannot happen quietly.
+     */
+    private fun logStripGeometry(window: Window) {
+        val chrome = overlay.scene.chrome
+        val slot = chrome.topSlotRect(window)
+        if (slot != null) {
+            val boxes = WindowStrips.tabs(window, slot)
+            val tabs = boxes.joinToString(" ") { "${it.index}:${it.frame.centerX.toInt()},${it.frame.centerY.toInt()}" }
+            val plus = WindowStrips.newTabFrame(window, slot)
+                ?.let { "${it.centerX.toInt()},${it.centerY.toInt()}" } ?: "none"
+            val cross = boxes.firstOrNull { it.selected }
+                ?.let { "${(it.frame.right - 9f).toInt()},${it.frame.centerY.toInt()}" } ?: "none"
+            Log.i(TAG, "strip ${window.id} tabs $tabs plus $plus cross $cross")
+        }
+        val bar = chrome.bottomSlotRect(window)
+        if (bar != null) {
+            val glyphs = WindowStrips.controlGlyphs(window)
+            val centers = glyphs.indices.joinToString(" ") { index ->
+                val (x, y) = WindowStrips.controlGlyphCenter(bar, index)
+                "${x.toInt()},${y.toInt()}"
+            }
+            val track = WindowStrips.trackFrame(window, bar)
+            Log.i(TAG, "control ${window.id} glyphs $centers track ${track.left.toInt()},${track.centerY.toInt()}")
+        }
     }
 
     /** The page each tab of a browser window stands for, in tab order. */
@@ -715,6 +745,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             panelContent.show(url)
             syncPanelContent()
             Log.i(TAG, "tab open total=${next.tabs.size} on ${window.id}")
+            logStripGeometry(next)
             return
         }
         val url = pages.getOrNull(index) ?: return
@@ -723,6 +754,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         panelContent.show(url)
         syncPanelContent()
         Log.i(TAG, "tab select $index $url on ${window.id}")
+        logStripGeometry(next)
     }
 
     /** The cross on the selected tab closes it; closing the last tab closes the window. */
@@ -743,6 +775,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         panelContent.show(pages[nextSelected])
         syncPanelContent()
         Log.i(TAG, "tab close $index remaining=${labels.size} on ${window.id}")
+        logStripGeometry(next)
     }
 
     /** Runs a glyph from a window's floating pill. */
