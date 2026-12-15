@@ -161,6 +161,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         Log.i(TAG, "startup: scene=${sceneName ?: "live"} env=${envName ?: "none"}")
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
 
+        if (sceneName == "webpanel") {
+            // Capture aid: open a real page in a panel so CI can screenshot live content.
+            overlay.scene = Fixtures.launcher
+            overlay.post { openWebPanel("https://example.com") }
+        }
+
         if (sceneName == "addapps") {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher

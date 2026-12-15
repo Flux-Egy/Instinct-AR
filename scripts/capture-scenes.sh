@@ -20,10 +20,10 @@ adb logcat -d > logs/logcat.txt 2>&1 || true
 adb exec-out screencap -p > screenshots/00-launch.png || true
 adb shell am force-stop ar.instinct.ar
 
-for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud vr; do
+for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud vr webpanel; do
   adb logcat -c || true
   adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$scene" > "logs/launch-$scene.txt" 2>&1 || true
-  sleep 3
+  sleep 6
   adb exec-out screencap -p > "screenshots/$scene.png" || true
   adb logcat -d -b crash > "logs/crash-$scene.txt" 2>&1 || true
   adb shell am force-stop ar.instinct.ar
