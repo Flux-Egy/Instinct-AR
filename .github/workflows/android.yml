@@ -23,8 +23,25 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v3
+      - name: Materialise the release key
+        # The keystore exists only as a secret. It is written to the runner's temporary directory,
+        # used for this build, and deleted by the cleanup step below even when the build fails.
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/instinct-release.jks"
+          chmod 600 "$RUNNER_TEMP/instinct-release.jks"
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       - name: Unit tests, layout previews, debug and stable APKs
         run: ./gradlew :core:test :preview:run :app:assembleDebug :app:assembleRelease --console=plain
+        env:
+          INSTINCT_KEYSTORE_PATH: ${{ runner.temp }}/instinct-release.jks
+          INSTINCT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          INSTINCT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          INSTINCT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Remove the release key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/instinct-release.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
