@@ -195,7 +195,7 @@ class OverlayView(context: Context) : View(context) {
                         centerY = dragStartTop + h / 2f
                     )
                 }
-                Drag.SCRUB -> panel
+                Drag.NONE, Drag.SCRUB -> panel
             }
         }
         if (drag == Drag.SCRUB) {
