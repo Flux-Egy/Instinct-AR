@@ -112,15 +112,12 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           # The scene run exercises the debug build; the release check then installs the signed
           # stable build and launches it once, so the APK handed to the user has been run.
-          # The window strip and control steps run first, and every script runs even when an earlier
-          # one fails, so a red run still carries the evidence of everything that did happen. The step
-          # still fails if any script failed: nothing is relaxed, only the order and the collecting.
+          # One line on purpose: this action runs each line of the script in a separate shell, so a
+          # failure collected in a variable on one line was lost by the next, and a red capture step
+          # came out as a green run. The wrapper runs the three scripts in one shell, in the order that
+          # puts the window strip and control steps first, and exits non-zero if any of them failed.
           script: |
-            failed=0
-            bash scripts/capture-windows.sh || failed=1
-            bash scripts/capture-scenes.sh || failed=1
-            bash scripts/release-check.sh || failed=1
-            exit $failed
+            bash scripts/capture-all.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

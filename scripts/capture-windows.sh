@@ -34,8 +34,9 @@ echo "== two windows: bring the one behind forward, then drag the one in front =
 launch windows-two
 shot windows-two
 logs windows-two-before
-# A tap on the clip window's own frame, clear of its content, brings it forward.
-tap 250 310
+# A tap on the clip brings it forward. The finger lands on the clip's own content view rather than on
+# the overlay, so the press is sent raw and the proof is the raise the activity logs for it.
+tap_raw 250 310
 sleep 2
 shot windows-two-raised
 logs windows-two-raised
