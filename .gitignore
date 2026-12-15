@@ -13,6 +13,8 @@ android-sdk/
 reference/
 *.mp4
 *.mov
+# The clip the app itself ships is an asset made for this project, not reference material
+!app/src/main/assets/media/*.mp4
 frames/
 fidelity-local/
 comparisons/
