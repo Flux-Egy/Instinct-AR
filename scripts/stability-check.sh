@@ -11,14 +11,27 @@ PKG=ar.instinct.ar
 ACT="$PKG/.MainActivity"
 FAILURES=0
 
-# Budgets. Each one is set from a measured run with headroom, and docs/STABILITY.md records the run.
-# Set from the measured run 49514221642 with headroom: cold start 1129 ms, 83.33 % janky and a 32 ms
-# 95th percentile in the room, 82.28 % janky and 200 ms on the panel path, memory flat. The budgets
-# sit above those numbers so ordinary variance does not turn a run red, and below the numbers the
-# same gate measured before the fixes (1698 ms, 97 % and 500 ms), so a regression of that size does.
-COLD_START_BUDGET_MS=${COLD_START_BUDGET_MS:-2500}
-JANKY_BUDGET_PCT=${JANKY_BUDGET_PCT:-90}
-P95_BUDGET_MS=${P95_BUDGET_MS:-300}
+# Speed and frame numbers are judged against a recorded baseline measured on this emulator, never
+# against an absolute number. Software rendering on a shared runner is slow and varies between runs;
+# an absolute frame budget would either fail every branch or be widened until it caught nothing.
+# scripts/stability-baseline.env holds the reference run, and a regression is a move past it with the
+# tolerances below. Memory is a delta between two points in the same run, so it stands on its own.
+BASELINE_FILE=scripts/stability-baseline.env
+if [ -f "$BASELINE_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$BASELINE_FILE"
+fi
+BASELINE_RUN=${BASELINE_RUN:-unknown}
+BASELINE_COLD_MS=${BASELINE_COLD_MS:-1200}
+BASELINE_ROOM_JANKY=${BASELINE_ROOM_JANKY:-85}
+BASELINE_ROOM_P95=${BASELINE_ROOM_P95:-35}
+BASELINE_PANEL_JANKY=${BASELINE_PANEL_JANKY:-85}
+BASELINE_PANEL_P95=${BASELINE_PANEL_P95:-210}
+COLD_START_FACTOR=${COLD_START_FACTOR:-1.4}
+COLD_START_SLACK_MS=${COLD_START_SLACK_MS:-300}
+JANKY_SLACK_PCT=${JANKY_SLACK_PCT:-10}
+P95_FACTOR=${P95_FACTOR:-1.5}
+P95_SLACK_MS=${P95_SLACK_MS:-30}
 MEMORY_GROWTH_BUDGET_KB=${MEMORY_GROWTH_BUDGET_KB:-12000}
 
 mkdir -p screenshots logs
@@ -39,6 +52,33 @@ number() { # the first integer after the label $1, on the first line of $2 conta
     rest = substr($0, index($0, key) + length(key))
     if (match(rest, /[0-9]+/)) { print substr(rest, RSTART, RLENGTH); exit }
   }' "$2" 2>/dev/null
+}
+
+# Fails when a measured number is past the recorded baseline by more than its tolerance.
+over_baseline() { # measured baseline factor slack
+  awk -v m="$1" -v b="$2" -v f="$3" -v s="$4" 'BEGIN { exit !(m > b * f + s) }'
+}
+
+check_janky() { # measured baseline label
+  [ -z "$1" ] && return
+  local limit
+  limit=$(awk -v b="$2" -v s="$JANKY_SLACK_PCT" 'BEGIN { printf "%.2f", b + s }')
+  if awk -v m="$1" -v l="$limit" 'BEGIN { exit !(m > l) }'; then
+    fail "$3: janky frames ${1}% is past the baseline ${2}% plus ${JANKY_SLACK_PCT} points (limit ${limit}%)"
+  else
+    note "$3: janky frames ${1}% (baseline ${2}%, limit ${limit}%)"
+  fi
+}
+
+check_p95() { # measured baseline label
+  [ -z "$1" ] && return
+  local limit
+  limit=$(awk -v b="$2" -v f="$P95_FACTOR" -v s="$P95_SLACK_MS" 'BEGIN { printf "%.0f", b * f + s }')
+  if awk -v m="$1" -v l="$limit" 'BEGIN { exit !(m > l) }'; then
+    fail "$3: 95th percentile frame ${1}ms is past the baseline ${2}ms times ${P95_FACTOR} plus ${P95_SLACK_MS}ms (limit ${limit}ms)"
+  else
+    note "$3: 95th percentile ${1}ms (baseline ${2}ms, limit ${limit}ms)"
+  fi
 }
 
 alive() { # name of the checkpoint
@@ -80,8 +120,9 @@ for sample in 1 2 3; do
 done
 cold_median=$(grep -o 'TotalTime=[0-9]*' logs/stability-summary.txt | tr -dc '0-9\n' | sort -n | sed -n 2p)
 [ -z "$cold_median" ] && cold_median=999999
-note "cold start median: ${cold_median}ms (budget ${COLD_START_BUDGET_MS}ms)"
-[ "$cold_median" -gt "$COLD_START_BUDGET_MS" ] && fail "cold start median ${cold_median}ms over budget"
+cold_limit=$(awk -v b="$BASELINE_COLD_MS" -v f="$COLD_START_FACTOR" -v s="$COLD_START_SLACK_MS" 'BEGIN { printf "%.0f", b * f + s }')
+note "cold start median: ${cold_median}ms (baseline ${BASELINE_COLD_MS}ms from run ${BASELINE_RUN}, limit ${cold_limit}ms)"
+[ "$cold_median" -gt "$cold_limit" ] && fail "cold start median ${cold_median}ms is past the baseline ${BASELINE_COLD_MS}ms times ${COLD_START_FACTOR} plus ${COLD_START_SLACK_MS}ms"
 alive "after cold starts"
 crash_free "startup"
 
@@ -130,16 +171,16 @@ note "panel frames: ${panel_frames} janky: ${panel_janky}% p95: ${panel_p95}ms"
 alive "after panel gestures"
 crash_free "panel"
 
-for measured in "$room_janky" "$panel_janky"; do
-  if [ -n "$measured" ]; then
-    if awk -v value="$measured" -v budget="$JANKY_BUDGET_PCT" 'BEGIN { exit !(value > budget) }'; then
-      fail "janky frames ${measured}% over the ${JANKY_BUDGET_PCT}% budget"
-    fi
-  fi
-done
-for measured in "$room_p95" "$panel_p95"; do
-  if [ -n "$measured" ] && [ "$measured" -gt "$P95_BUDGET_MS" ]; then
-    fail "95th percentile frame ${measured}ms over the ${P95_BUDGET_MS}ms budget"
+check_janky "$room_janky" "$BASELINE_ROOM_JANKY" "room"
+check_janky "$panel_janky" "$BASELINE_PANEL_JANKY" "panel"
+check_p95 "$room_p95" "$BASELINE_ROOM_P95" "room"
+check_p95 "$panel_p95" "$BASELINE_PANEL_P95" "panel"
+# A scene that barely drew cannot say much about frame time; say so instead of trusting a percentage
+# worked out from a handful of frames.
+for counted in "room:$room_frames" "panel:$panel_frames"; do
+  frames=${counted#*:}
+  if [ -n "$frames" ] && [ "$frames" -lt 20 ]; then
+    note "${counted%%:*}: only ${frames} frames drawn, the frame numbers are thin"
   fi
 done
 

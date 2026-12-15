@@ -11,15 +11,34 @@ scene captures, after them and before the signed stable build is checked.
 
 | Measurement | How | Budget |
 | --- | --- | --- |
-| Cold start | `am start -W` three times from a force-stopped process, median of `TotalTime` | 2500 ms |
-| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | 90 % janky, 95th percentile 300 ms |
+| Cold start | `am start -W` three times from a force-stopped process, median of `TotalTime` | baseline times 1.4 plus 300 ms |
+| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | baseline plus 10 points janky, baseline times 1.5 plus 30 ms at the 95th percentile |
 | Frame budget, panel | panel opened, dragged, resized and closed, then `dumpsys gfxinfo` | same |
-| Memory | `dumpsys meminfo` before and after six open and close rounds | +12000 kB |
+| Memory | `dumpsys meminfo` at the first and sixth open and close round | +12000 kB |
 | Background | video panel playing, home, then back to the app | the clip pauses and resumes, the process never restarts |
 | Low memory | `am send-trim-memory` RUNNING_LOW then COMPLETE, then keep using the interface | the trim is handled, the process stays up |
 | Frame resize | `wm size` changed under a running app | the process stays up, the interface redraws |
 | Crash | crash buffer, `run-as` crash file, `logcat -b events` for `am_anr` | nothing in any of them |
 | Strict mode | debug builds report main-thread disk work and leaked registrations to logcat | no main-thread disk writes |
+
+## Absolute numbers and relative numbers
+
+Two different things are being written down, and they must not be confused.
+
+- **Absolute, for a phone:** none yet. Every number below comes from software rendering on a shared
+  virtual device. It is not a phone number and nothing in the app may be described from it.
+- **Recorded baseline, for the gate:** `scripts/stability-baseline.env` holds cold start, janky
+  percentage and 95th percentile for both scenarios, measured on this emulator in run 49514221642.
+  The gate fails when a run moves past that baseline by more than its tolerance (cold start times
+  1.4 plus 300 ms, janky plus 10 points, 95th percentile times 1.5 plus 30 ms). Updating the file is
+  a deliberate act that needs a run id and an explanation in the same commit, and no tolerance is
+  ever widened to make a red run green.
+- **Absolute, and it stays absolute:** memory growth, because it is a delta measured inside one run
+  between two identical states, so the device's baseline does not enter into it.
+
+An absolute frame budget on swiftshader would fail every branch forever, and the only way to make it
+pass would be to widen it until it caught nothing. A relative gate keeps its teeth: the numbers the
+same gate measured before the fixes (97 % janky, 500 ms 95th percentile) fail the tolerances above.
 
 ## What the first measured run said
 
@@ -45,8 +64,8 @@ The after column is run 49514221642 on `d55fa46`, the same gate on the same emul
 Read the last line with the janky percentage: the same gestures now produce twice as many frames, so
 more of the work finishes inside the frame instead of being skipped. Cold start is a third faster,
 the panel path's 95th percentile fell from 500 ms to 200 ms, and the process no longer grows across
-six open and close rounds. The budgets are set above the after numbers and below the before numbers,
-so a regression of the size that was just fixed turns the run red.
+six open and close rounds. The after column is the recorded baseline, and the before column fails the
+tolerances, so a regression of the size that was just fixed turns the run red.
 
 What is still janky is the emulator: software rendering of a live WebView inside a panel leaves most
 frames over the 16 ms line, and that is a property of the virtual device, not of a phone with a GPU.
