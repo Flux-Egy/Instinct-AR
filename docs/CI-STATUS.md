@@ -86,6 +86,31 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 | Video panel plays | scene `videopanel` | `videopanel.png`, `logs/video.txt` |
 | Panel pill: play or pause | tap glyph 1 | `videopanel-paused.png`, `logs/video-actions.txt` |
 | Panel pill: close | tap the red X | `videopanel-closed.png` |
+| Web panel: loading state | a listener that accepts and never answers, through adb reverse, with a server that answers late as the second route | `web-loading.png`, `logs/web-loading.txt`, `logs/web-loading-route.txt` |
+| Web panel: unreachable page, then retry | page pointed at a refused port, then tap the retry control | `web-error.png`, `web-error-retry.png`, `logs/web-error-retry.txt` |
+| Web panel: a real page scrolls | swipe inside the content rectangle | `web-scrolled.png`, `logs/web-scrolled.txt` |
+| Video panel: mute and unmute | tap the volume glyph twice | `video-muted.png`, `video-unmuted.png`, `logs/video-muted.txt` |
+| Video panel: seek forward and back | tap the forward glyph, then rewind | `video-seek-forward.png`, `video-seek-back.png`, `logs/video-seek-forward.txt` |
+| Video panel: a clip that will not play | clip extra pointing at a missing asset | `video-error.png`, `logs/video-error.txt` |
+| Video panel: home pauses the clip, return resumes it | home, then NEW_TASK + SINGLE_TOP back | `video-background-return.png`, `logs/video-background-home.txt`, `logs/video-background-return.txt` |
+| Browser window: tab strip | tap the second tab, the plus, then the fourth tab's cross | `strip-second-tab.png`, `strip-new-tab.png`, `strip-tab-closed.png`, `logs/strip-second-tab.txt` |
+| Browser window: address bar | the band above the page, following the tab and the page | `logs/strip-second-tab.txt` (`address <host>`), `logs/strip-new-tab.txt` |
+| Media window: control bar | tap its play and then its mute | `controlbar-paused.png`, `controlbar-muted.png`, `logs/controlbar-paused.txt` |
+| An installed app inside a panel | scene `apppanel`; records the platform's refusal | `app-panel.png`, `logs/app-panel.txt` |
 
 Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
 passthrough on a real phone. See `docs/LIMITS.md`.
+
+## Panel content: what a panel says and what it can do
+
+`scripts/capture-panels.sh` holds the panel-content steps and prints one `CHECK ok` or
+`CHECK missing` line per path into `logs/panel-checks.txt`, so a reader sees which of these the run
+actually produced instead of inferring it from a picture. A check that cannot be produced stays
+missing; it is never rounded up to a pass.
+
+- The loading state is produced by a server that never answers, and `logs/web-loading-route.txt`
+  records which route held the page. A page that finished is never counted as loading.
+- The page scrolls, and both the view and the page say so: `page scroll y=` from the view and
+  `web metric y=.. scale=..` from the page itself.
+- The tab strip and the control bar are drawn and hit from the same numbers (core/WindowStrips.kt),
+  with unit tests in `:core:test` for the geometry, and CI taps them on the window scenes.

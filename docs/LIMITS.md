@@ -29,6 +29,27 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   and remain draggable; a drag started inside that inset area reaches the page, not the frame.
 - The panel body is only transparent where the page sits. Captures taken before the page paints show
   an empty frame; that is a timing artefact of the capture, not a missing panel.
+- A web panel says what it is doing: `جارٍ تحميل الصفحة` while a page loads, and `تعذّر تحميل الصفحة`
+  with `إعادة المحاولة` when the main frame cannot be reached. The WebView's own error page is never
+  shown as if it were the page. A video panel says `تعذّر تشغيل الفيديو` the same way.
+- Seeing that loading state in CI needs a server that holds the request open. The emulator's own
+  network cap is not usable for it: `adb emu network speed gsm` answers OK and reports 14400 bits/s,
+  and a full Wikipedia article still painted in under two seconds, so a capture taken with the cap on
+  showed a finished page. That is a limit of the test rig, not of the app.
+- Zoom: pinch and double-tap zoom are enabled, with the platform's own zoom buttons hidden so the
+  window chrome stays the only chrome. Neither is proven, and no run claims it: `adb shell input`
+  cannot make a two-finger gesture, and two separate taps arrive too far apart to count as a double
+  tap. Zoom on a real phone is UNKNOWN until someone tries it. What is proven is scrolling.
+- An app inside a window is refused by the platform, not by this app. Android does not let an
+  ordinary app start another app's activity on a virtual display: the launch comes back as
+  `Permission Denial: starting Intent ... with launchDisplayId=N`, which is the rule the AOSP change
+  "Further restrict activity launch on virtual displays" introduced. The panel is built and stays
+  reachable as the capture scene `apppanel`, and when the launch is refused it says
+  `التطبيق لا يظهر داخل اللوحة` with a control that opens the app on the full screen. It is
+  deliberately not offered anywhere in the interface, because a control that can only fail is worse
+  than no control.
+- A clip and a page stop when the interface leaves the screen and are picked up again when it comes
+  back, so a phone in a pocket is not playing audio nobody can see.
 
 ## This environment
 

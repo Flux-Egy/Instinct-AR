@@ -34,9 +34,11 @@ check() { # check <label> <pattern> <file>
 echo "== web panel: the page is loading =="
 # Three attempts have taught what this needs. An unroutable address fails at once on the emulator, so
 # the panel lands in its error state. Capping the emulator's link to a GSM profile reports success
-# and changes nothing the page can feel: a full article still painted in under two seconds. What is
-# left is a server that accepts the connection and never answers, reached through adb reverse, so
-# the app makes an ordinary http request that never finishes.
+# and changes nothing the page can feel: a full article still painted in under two seconds. So the
+# state comes from a server that never answers, reached through adb reverse, with a server that
+# answers late as the second route. Whichever route held the page is written down, and if neither
+# did the check below stays MISSING rather than passing on a page that finished.
+route=none
 cat > /tmp/stall.py <<'STALL'
 import socket
 server = socket.socket()
@@ -65,18 +67,24 @@ adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
 kill "$STALLER" 2>/dev/null || true
 adb reverse --remove tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
 adb shell am force-stop "$PKG"
+if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
+   ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null; then
+  route=stall-listener
+fi
 
-# If the listener route did not hold the page open, a server that answers late is the second way:
-# it delays the response itself, so nothing about the emulator's network can change the outcome.
-if ! grep -q "web state loading" logs/web-loading.txt 2>/dev/null ||
-   grep -q "web state ready" logs/web-loading.txt 2>/dev/null; then
-  echo "stall route did not hold, trying a server that answers late" >> logs/web-loading-stall.txt
+if [ "$route" = "none" ]; then
+  echo "the stall listener did not hold the page; asking a server to answer late" >> logs/web-loading-stall.txt
   start logs/launch-web-loading-slow.txt --es scene webpanel --es url 'https://httpbin.org/delay/10'
   sleep 4
   adb exec-out screencap -p > screenshots/web-loading.png || true
   adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
   adb shell am force-stop "$PKG"
+  if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
+     ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null; then
+    route=slow-server
+  fi
 fi
+echo "web-loading route: $route" >> logs/web-loading-route.txt
 adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
 
 echo "== web panel: the page cannot be reached, then retry =="
@@ -187,12 +195,12 @@ adb logcat -d -b crash > logs/crash-video-background.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
 echo "== what this run actually produced =="
-if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
-   ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null &&
+route_now=$(sed -n 's/^web-loading route: //p' logs/web-loading-route.txt 2>/dev/null | tail -1)
+if [ "$route_now" != "none" ] && [ -n "$route_now" ] &&
    ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
-  echo "CHECK ok web-loading (still loading when the capture was taken)" | tee -a logs/panel-checks.txt
+  echo "CHECK ok web-loading (route $route_now, still loading when the capture was taken)" | tee -a logs/panel-checks.txt
 else
-  echo "CHECK missing web-loading (the panel had already left its loading state)" | tee -a logs/panel-checks.txt
+  echo "CHECK missing web-loading (no route held the page in its loading state)" | tee -a logs/panel-checks.txt
 fi
 check web-error "web state error" logs/web-error.txt
 check web-retry "web retry tap" logs/web-error-retry.txt
