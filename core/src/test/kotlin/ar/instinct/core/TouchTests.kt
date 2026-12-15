@@ -421,4 +421,21 @@ class TouchTargetTest {
         assertEquals("window:browser:drag", assertNotNull(Touch.hit(light, 200f, 462f, minRef)).id)
     }
 
+
+    @Test
+    fun everyWindowTargetIdReadsBackToTheWindowItBelongsTo() {
+        // The overlay resolves a tapped target by parsing its id back to a window. A glyph target has
+        // one more segment than a drag target, and reading back from the last colon turned
+        // window:win-browser:glyph:EXPAND into win-browser:glyph, which named no window, so the glyph
+        // logged as hit and then did nothing.
+        for (scene in windowScenes) {
+            val minRef = Touch.minTargetRef(ciWidthDp)
+            for (target in Touch.targets(scene, minRef)) {
+                if (!target.isWindow) continue
+                val id = Touch.windowIdOf(target.id)
+                assertNotNull(id, "${target.id} names no window")
+                assertNotNull(scene.desktop?.byId(id!!), "${target.id} names $id, which is not a window")
+            }
+        }
+    }
 }

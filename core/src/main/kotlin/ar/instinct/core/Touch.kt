@@ -145,13 +145,20 @@ object Touch {
     fun minTargetRef(widthDp: Float): Float =
         MIN_TARGET_DP * Spec.REF_W / max(1f, widthDp)
 
-    /** The panel a chrome target belongs to, or null for a launcher target. */
+    /**
+     * The panel a chrome target belongs to, or null for a launcher target.
+     *
+     * The id is `panel:<id>:<what>`, and a glyph target has one more segment than a drag target, so the
+     * id ends at the first colon after the prefix. Reading back from the last colon turned
+     * `window:win-browser:glyph:EXPAND` into `win-browser:glyph`, which named no window at all and made
+     * a tapped glyph do nothing.
+     */
     fun panelIdOf(id: String): String? =
-        if (id.startsWith("panel:")) id.removePrefix("panel:").substringBeforeLast(':') else null
+        if (id.startsWith("panel:")) id.removePrefix("panel:").substringBefore(':') else null
 
     /** The window a window target belongs to, or null for a launcher or panel target. */
     fun windowIdOf(id: String): String? =
-        if (id.startsWith("window:")) id.removePrefix("window:").substringBeforeLast(':') else null
+        if (id.startsWith("window:")) id.removePrefix("window:").substringBefore(':') else null
 
     /** The glyph a pill target stands for, on a window's pill or on a panel's. */
     fun pillIconOf(id: String): PillIcon? {
