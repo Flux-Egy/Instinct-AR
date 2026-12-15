@@ -70,10 +70,12 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         val alpha = if (p.focused) 1f else 0.85f
         // Content
         c.save()
-        c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
-        if (p.curved) drawCurvature(c, p, alpha)
+        if (p.contentUrl == null) {
+            c.fillRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(contentFill(p), alpha))
+            if (p.curved) drawCurvature(c, p, alpha)
+        }
         c.strokeRoundRect(p.left, p.top, p.right, p.bottom, Spec.PANEL_RADIUS, alphaOf(Palette.CONTENT_EDGE, alpha), 1.2f)
-        drawContentHint(c, p, alpha)
+        if (p.contentUrl == null) drawContentHint(c, p, alpha)
         c.restore()
 
         if (!p.focused) {

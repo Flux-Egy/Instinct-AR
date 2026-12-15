@@ -10,6 +10,7 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -26,6 +27,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import ar.instinct.core.Fixtures
+import ar.instinct.core.LauncherTile
+import ar.instinct.core.Panel
+import ar.instinct.core.PanelKind
+import ar.instinct.core.Spec
 
 /**
  * Single activity. Modes:
@@ -39,6 +44,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private lateinit var overlay: OverlayView
     private lateinit var previewView: PreviewView
+    private lateinit var panelContent: PanelContentView
     private var sensorManager: SensorManager? = null
     private var baseAzimuth: Float? = null
     private var sceneName: String? = null
@@ -129,8 +135,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.backdrop = this@MainActivity.backdrop
             this.userTiles = addedApps.tiles(this@MainActivity.apps)
             this.onArrangeRequested = { showAppPicker() }
+            this.onTileSelected = { tile -> openForTile(tile) }
+        }
+        panelContent = PanelContentView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(1, 1)
+            visibility = View.GONE
         }
         root.addView(previewView)
+        root.addView(panelContent)
         root.addView(overlay)
         setContentView(root)
         Log.i(TAG, "startup: views attached")
@@ -154,6 +166,57 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = Fixtures.launcher
             overlay.post { showAppPicker() }
         }
+    }
+
+    /** Catalogue tiles that open a real page in a panel. */
+    private val webTargets = mapOf(
+        "browser" to "https://www.google.com",
+        "video" to "https://m.youtube.com",
+        "short" to "https://www.tiktok.com",
+        "photos-social" to "https://www.instagram.com",
+        "chat" to "https://gemini.google.com"
+    )
+
+    private fun openForTile(tile: LauncherTile) {
+        val url = webTargets[tile.id] ?: return
+        openWebPanel(url)
+    }
+
+    /** Opens a real web page inside a floating panel over the room. */
+    private fun openWebPanel(url: String) {
+        val panel = Panel(
+            id = "web",
+            kind = PanelKind.WEB,
+            centerX = Spec.REF_W / 2f,
+            centerY = 430f,
+            width = 520f,
+            height = 330f,
+            focused = true,
+            curved = true,
+            barActive = true,
+            contentUrl = url
+        )
+        overlay.scene = overlay.scene.copy(panels = listOf(panel))
+        panelContent.show(url)
+        overlay.post { syncPanelContent() }
+    }
+
+    /** Keeps the real content view on top of the panel the painter draws, including the yaw shift. */
+    private fun syncPanelContent() {
+        val panel = overlay.drawnScene.panels.firstOrNull { it.contentUrl != null }
+        if (panel == null || overlay.width == 0) {
+            panelContent.visibility = View.GONE
+            return
+        }
+        val scale = overlay.width / Spec.REF_W
+        val params = FrameLayout.LayoutParams(
+            (panel.width * scale).toInt(),
+            (panel.height * scale).toInt()
+        )
+        params.leftMargin = (panel.left * scale).toInt()
+        params.topMargin = (panel.top * scale).toInt()
+        panelContent.layoutParams = params
+        panelContent.visibility = View.VISIBLE
     }
 
     /** Lists the apps on the device so the user can put his own into the launcher. */
@@ -243,9 +306,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         while (delta > 180f) delta -= 360f
         while (delta < -180f) delta += 360f
         overlay.setYaw(delta)
+        syncPanelContent()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onDestroy() {
+        panelContent.destroy()
+        super.onDestroy()
+    }
 
     companion object {
         private const val TAG = "InstinctAR"

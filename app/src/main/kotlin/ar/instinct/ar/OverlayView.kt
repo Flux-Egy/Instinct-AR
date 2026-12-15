@@ -38,6 +38,13 @@ class OverlayView(context: Context) : View(context) {
 
     var onArrangeRequested: (() -> Unit)? = null
 
+    /** Fired when a catalogue tile is tapped; the activity decides what it opens. */
+    var onTileSelected: ((LauncherTile) -> Unit)? = null
+
+    /** The scene as it was last drawn, including the yaw shift applied to panels. */
+    var drawnScene: Scene = Scene()
+        private set
+
     var scene: Scene = Scene()
         set(value) {
             field = value
@@ -110,6 +117,7 @@ class OverlayView(context: Context) : View(context) {
         } else {
             scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
         }
+        drawnScene = effective
         painter.paint(
             AndroidCanvas(canvas, context.assets, apps, backdrop),
             effective,
@@ -133,7 +141,7 @@ class OverlayView(context: Context) : View(context) {
             val dy = y - cy
             if (dx * dx + dy * dy <= radius * radius) {
                 val packageName = tile.packageName
-                if (packageName != null) apps?.open(packageName)
+                if (packageName != null) apps?.open(packageName) else onTileSelected?.invoke(tile)
                 return true
             }
         }

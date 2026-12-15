@@ -36,3 +36,11 @@ timing and jobs endpoints above only need admin access to the repository, which 
 Local evidence until then: `./gradlew :core:test :preview:run :app:assembleDebug` passes from a clean
 clone of this repository, and `preview/preview-out/*.png` holds the app painter's own renders. Those
 are local renders, not CI, and not device captures.
+
+## Update: CI green, launch crash found and fixed
+
+- The repository is public again, which is what unblocked the runner. Private runs failed before any step started; public runs get a runner.
+- Gradle heap raised to 2048m in `gradle.properties`; the Android compile needed it.
+- The emulator job runs `scripts/capture-scenes.sh` (the emulator action executes each line of an inline script in its own shell, so loops must live in a file).
+- The first installed build crashed on launch with `java.lang.StackOverflowError` in `OverlayView.rebuildLauncher` / `OverlayView.setScene`. The `scene` setter called the merge, and the merge assigned `scene` again. Fixed with a re-entry guard plus an equality check; the emulator now logs the startup markers and stays up.
+- CI artifacts per run: `app-debug-apk`, `layout-previews`, `unit-test-results`, `emulator-screenshots` (screenshots plus `logs/`, including `crash.txt` and `logcat.txt`).

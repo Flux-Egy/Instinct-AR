@@ -24,7 +24,9 @@ data class Panel(
     val progress: Float = 0.35f,
     val playing: Boolean = true,
     val muted: Boolean = false,
-    val title: String = ""
+    val title: String = "",
+    /** When set, the phone shows real content (a web page or a video) inside this panel. */
+    val contentUrl: String? = null
 ) {
     val left: Float get() = centerX - width / 2f
     val top: Float get() = centerY - height / 2f

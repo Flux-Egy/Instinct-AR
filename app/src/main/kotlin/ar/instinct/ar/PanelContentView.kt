@@ -1,0 +1,64 @@
+package ar.instinct.ar
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+
+/**
+ * Real content inside a floating panel. A web panel gets a live WebView; the view is moved and sized
+ * to the panel's rectangle in the reference frame, so it sits exactly where the painter draws the
+ * panel chrome around it.
+ */
+class PanelContentView(context: Context) : FrameLayout(context) {
+
+    private var web: WebView? = null
+    private var currentUrl: String? = null
+
+    init {
+        clipToOutline = true
+        background = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = 12f
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun show(url: String) {
+        if (currentUrl == url && web != null) return
+        currentUrl = url
+        val view = web ?: WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = true
+            webViewClient = WebViewClient()
+            setBackgroundColor(Color.WHITE)
+            layoutParams = LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            addView(this)
+            web = this
+        }
+        view.loadUrl(url)
+        visibility = View.VISIBLE
+    }
+
+    fun clear() {
+        currentUrl = null
+        visibility = View.GONE
+        web?.loadUrl("about:blank")
+    }
+
+    fun destroy() {
+        web?.destroy()
+        web = null
+        currentUrl = null
+    }
+}
