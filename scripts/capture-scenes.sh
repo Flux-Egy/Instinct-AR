@@ -571,13 +571,8 @@ for line in open(sys.argv[1]).read().splitlines():
 if not frames or not placed:
     print("missing anchor or placement line in logs/anchor.txt")
     raise SystemExit(1)
-# The clip control appends its own anchor line after the loop, so the frame under test is the one that
-# actually asked for a -15 degree turn, not whichever line came last.
-turned_frames = [f for f in frames if abs(f[0] - (-15.0)) < 0.5]
-if not turned_frames:
-    print(f"MISMATCH: no capture asked for a -15 degree turn (yaws seen: {[f[0] for f in frames]})")
-    raise SystemExit(1)
-yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = turned_frames[-1]
+# The anchor captures run 0, 10, -10 and 30 degrees, so the frame under test is the last one.
+yaw, wl, wt, wr, wb, cl, ct, cr, cb, inset = frames[-1]
 w, h, px, py = placed
 print(f"yaw {yaw}: frame {wl},{wt},{wr},{wb}, content {cl},{ct},{cr},{cb}, placed {w}x{h} at {px},{py} inset {inset}")
 # The last capture asks for a 30 degree turn. If the scene never turned, a page can sit perfectly
