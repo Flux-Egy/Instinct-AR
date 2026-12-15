@@ -448,6 +448,8 @@ adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
 adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
+echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
+bash scripts/capture-panels.sh
 
 echo "== screenshots =="
 ls -la screenshots

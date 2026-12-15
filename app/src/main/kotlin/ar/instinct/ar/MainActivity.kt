@@ -53,6 +53,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var baseAzimuth: Float? = null
     private var sceneName: String? = null
     private var envName: String? = null
+    /** Capture aids: a page, a clip or a package to open, so CI can drive the failure paths too. */
+    private var urlArg: String? = null
+    private var assetArg: String? = null
+    private var packageArg: String? = null
 
     private lateinit var apps: AppRepository
     private lateinit var addedApps: AddedApps
@@ -125,6 +129,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         sceneName = intent?.getStringExtra(EXTRA_SCENE)
         envName = intent?.getStringExtra(EXTRA_ENV)
+        urlArg = intent?.getStringExtra(EXTRA_URL)
+        assetArg = intent?.getStringExtra(EXTRA_ASSET)
+        packageArg = intent?.getStringExtra(EXTRA_PKG)
 
         Log.i(TAG, "startup: repositories")
         apps = AppRepository(this)
@@ -201,9 +208,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
 
         if (sceneName == "webpanel") {
-            // Capture aid: open a real page in a panel so CI can screenshot live content.
+            // Capture aid: open a real page in a panel so CI can screenshot live content. The URL
+            // extra lets CI reach the loading and error states on purpose.
             overlay.scene = Fixtures.launcher
-            overlay.post { openWebPanel("https://example.com") }
+            overlay.post { openWebPanel(urlArg ?: "https://example.com") }
         }
 
         if (sceneName == "webscroll") {
@@ -214,9 +222,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
 
         if (sceneName == "videopanel") {
-            // Capture aid: a panel playing the clip that ships with the app.
+            // Capture aid: a panel playing the clip that ships with the app. The asset extra lets
+            // CI reach the panel's own failure state on purpose.
             overlay.scene = Fixtures.launcher
-            overlay.post { openVideoPanel(VIDEO_ASSET) }
+            overlay.post { openVideoPanel(assetArg ?: VIDEO_ASSET) }
         }
 
         if (sceneName == "addapps") {
@@ -640,5 +649,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         private const val VIDEO_ASSET = "media/clip-demo.mp4"
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
+        const val EXTRA_URL = "url"
+        const val EXTRA_ASSET = "asset"
+        const val EXTRA_PKG = "pkg"
     }
 }
