@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.view.MotionEvent
 import android.view.View
+import ar.instinct.core.Environments
 import ar.instinct.core.Gestures
 import ar.instinct.core.LauncherCatalog
 import ar.instinct.core.LauncherState
@@ -43,6 +44,9 @@ class OverlayView(context: Context) : View(context) {
 
     /** Fired by the third action pill, which opens a real page in a panel. */
     var onOpenPanel: (() -> Unit)? = null
+
+    /** Fired when the environment menu selects a slot. */
+    var onEnvironmentSelected: ((String) -> Unit)? = null
 
     /** The scene as it was last drawn, including the yaw shift applied to panels. */
     var drawnScene: Scene = Scene()
@@ -161,6 +165,23 @@ class OverlayView(context: Context) : View(context) {
         val scale = width.toFloat() / Spec.REF_W
         val x = event.x / scale
         val y = event.y / scale
+        // Environment menu: tap a thumbnail to pick a slot.
+        if (effective.envMenu) {
+            Environments.options.forEachIndexed { index, option ->
+                val row = index / 3
+                val col = index % 3
+                val cx = Spec.ENV_LEFT + Spec.ENV_THUMB / 2f + col * Spec.ENV_PITCH
+                val cy = if (row == 0) Spec.ENV_ROW1_Y else Spec.ENV_ROW2_Y
+                val dx = x - cx
+                val dy = y - cy
+                if (dx * dx + dy * dy <= (Spec.ENV_THUMB / 2f + 8f) * (Spec.ENV_THUMB / 2f + 8f)) {
+                    onEnvironmentSelected?.invoke(option.id)
+                    return true
+                }
+            }
+            return true
+        }
+
         val launcher = effective.launcher ?: return true
         val dxSwipe = x - downX
         val dySwipe = y - downY
@@ -169,6 +190,14 @@ class OverlayView(context: Context) : View(context) {
             return true
         }
         val tiles = launcher.tiles ?: LauncherCatalog.pageOne.tiles
+        // Top pill: the middle glyph (mountain) opens the environment menu.
+        if (kotlin.math.abs(y - Spec.TOP_PILL_Y) <= Spec.TOP_PILL_H &&
+            kotlin.math.abs(x - Spec.REF_W / 2f) <= 18f
+        ) {
+            scene = scene.copy(envMenu = true)
+            return true
+        }
+
         val slots = Gestures.launcherSlots(tiles.size)
         val radius = Spec.ICON_D / 2f + 10f
         tiles.forEachIndexed { index, tile ->

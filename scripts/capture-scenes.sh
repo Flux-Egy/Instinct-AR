@@ -63,7 +63,7 @@ adb shell input tap 288 258 || true
 sleep 2
 adb exec-out screencap -p > screenshots/env-menu.png || true
 adb shell input tap 47 420 || true
-sleep 3
+sleep 5
 adb exec-out screencap -p > screenshots/env-selected.png || true
 adb logcat -d -b crash > logs/crash-env-menu.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
