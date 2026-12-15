@@ -837,6 +837,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        // A capture scene fixes its own head angle. The live sensor kept overwriting it a moment after
+        // the scene set it, so the turned frame was captured unturned and the turn looked unproven.
+        if (sceneName != null) return
         val rotation = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         val orientation = FloatArray(3)
