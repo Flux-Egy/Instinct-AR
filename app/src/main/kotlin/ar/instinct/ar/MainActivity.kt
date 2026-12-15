@@ -152,7 +152,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.userTiles = this@MainActivity.apps.launcherTiles(addedApps.packages())
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
-            this.onOpenPanel = { openWebPanel("https://www.google.com") }
+            this.onOpenPanel = { openWindow(WindowKind.WEB, url = "https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onWindowAction = { window, icon -> handleWindowAction(window, icon) }
             this.onWindowClose = { window -> closeWindow(window) }
@@ -255,13 +255,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         "chat" to "https://gemini.google.com"
     )
 
+    /**
+     * A launcher tile opens an app in a window: a page, the clip, or an app of its own. This is the
+     * one path through the interface now, so a tap on a tile puts a window in the room that the pill
+     * drives, the title bar drags and the close control closes.
+     */
     private fun openForTile(tile: LauncherTile) {
-        if (tile.id == "video") {
-            openVideoPanel(VIDEO_ASSET)
-            return
+        val url = webTargets[tile.id]
+        when {
+            tile.id == "video" -> openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET, appId = tile.id, title = tile.label)
+            url != null -> openWindow(WindowKind.WEB, url = url, appId = tile.id, title = tile.label)
+            else -> openWindow(WindowKind.APP, appId = tile.id, title = tile.label)
         }
-        val url = webTargets[tile.id] ?: return
-        openWebPanel(url)
     }
 
     /** Opens a real web page inside a floating panel over the room. */
@@ -522,49 +527,61 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      * the chrome around it is whatever the scene names, so both readings of the reference run the
      * same code. Opening an app that already has a window brings that window forward instead.
      */
-    private fun openWindow(kind: WindowKind, url: String? = null, asset: String? = null) {
+    private fun openWindow(
+        kind: WindowKind,
+        url: String? = null,
+        asset: String? = null,
+        appId: String = "",
+        title: String = ""
+    ) {
         val rect = defaultRect(kind)
-        val id = when (kind) {
+        val defaultId = when (kind) {
             WindowKind.WEB -> "browser"
             WindowKind.VIDEO -> "clip"
             WindowKind.APP -> "app"
         }
-        val title = when (kind) {
-            WindowKind.WEB -> "المتصفح"
-            WindowKind.VIDEO -> "فيديو"
-            WindowKind.APP -> "تطبيق"
+        val identity = appId.ifEmpty { defaultId }
+        val id = "win-$identity"
+        val windowTitle = title.ifEmpty {
+            when (kind) {
+                WindowKind.WEB -> "المتصفح"
+                WindowKind.VIDEO -> "فيديو"
+                WindowKind.APP -> "تطبيق"
+            }
         }
+        val desktop = overlay.scene.desktop ?: Desktop()
+        // A second window of the same kind would land exactly on the first: step it along instead.
+        val shift = 34f * desktop.windows.count { it.kind == kind }
         val window = Window(
             id = id,
             kind = kind,
-            title = title,
-            centerX = rect[0],
-            centerY = rect[1],
+            title = windowTitle,
+            centerX = rect[0] + shift,
+            centerY = rect[1] + shift,
             width = rect[2],
             height = rect[3],
-            appId = id,
+            appId = identity,
             contentUrl = url,
             tabs = if (kind == WindowKind.WEB) listOf("جوجل", "الأخبار", "فيديو") else emptyList(),
             controlBar = kind == WindowKind.VIDEO
         )
-        val desktop = overlay.scene.desktop ?: Desktop()
         overlay.scene = overlay.scene.copy(desktop = desktop.open(window), panels = emptyList(), launcher = null)
-        Log.i(TAG, "window open $id ${rect[2].toInt()}x${rect[3].toInt()} at ${rect[0].toInt()},${rect[1].toInt()}")
+        Log.i(TAG, "window open $id ${rect[2].toInt()}x${rect[3].toInt()} at ${(rect[0] + shift).toInt()},${(rect[1] + shift).toInt()}")
         if (url != null) panelContent.show(url)
-        if (asset != null) startClip(asset)
+        if (asset != null) startClip(asset, id)
         overlay.post { syncPanelContent() }
     }
 
     /** Plays a clip inside the window that hosts it, and keeps that window's progress current. */
-    private fun startClip(asset: String) {
+    private fun startClip(asset: String, windowId: String) {
         videoContent.onProgress = { position, duration, playing ->
             val desktop = overlay.scene.desktop
-            val current = desktop?.byId("clip")
+            val current = desktop?.byId(windowId)
             if (desktop != null && current != null) {
                 val progress = if (duration > 0) position.toFloat() / duration else 0f
                 val next = current.copy(progress = progress, playing = playing, muted = videoContent.isMuted())
                 if (next != current) {
-                    overlay.scene = overlay.scene.copy(desktop = desktop.update("clip") { next })
+                    overlay.scene = overlay.scene.copy(desktop = desktop.update(windowId) { next })
                 }
             }
         }

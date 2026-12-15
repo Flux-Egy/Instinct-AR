@@ -63,6 +63,27 @@ shot windows-two-closed
 logs windows-two-closed
 stop
 
+echo "== a launcher tile opens a window: the one path through the interface =="
+launch launcher
+shot windows-launcher
+# Launcher row two is centred at y 470 with a pitch of 88: the browser tile is the second of four,
+# at (244, 470). A tap there has to put a window in the room, not the old panel.
+adb shell input tap 244 470 || true
+sleep 6
+shot tile-opened-window
+logs tile-opened-window
+stop
+
+echo "== a second tile opens a second window that can be raised and dragged =="
+launch launcher
+adb shell input tap 244 470 || true
+sleep 5
+adb shell input tap 464 370 || true
+sleep 6
+shot tile-two-windows
+logs tile-two-windows
+stop
+
 echo "== the same windows in the light title-bar chrome =="
 launch windows-light
 shot windows-light
