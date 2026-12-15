@@ -45,3 +45,11 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   launcher from there.
 - Camera passthrough runs on the emulator's virtual scene camera in CI. That proves the camera path
   starts and keeps running, not that a real room looks right on a real phone.
+
+## Chrome that does not act
+
+- The left glyph in the launcher's top pill (the list) is drawn only. The reference never shows it
+  pressed, so nothing was invented for it. The middle glyph opens the environment menu and the right
+  glyph opens the list of the user's own apps.
+- The خروج action pill leaves the interface. The رتّب قدامي pill opens the app picker and the
+  فتح لوحة pill opens a panel; all three act.

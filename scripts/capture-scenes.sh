@@ -151,6 +151,18 @@ adb logcat -d -b crash > logs/crash-picker.txt 2>&1 || true
 adb logcat -d > logs/logcat-picker.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== the خروج pill leaves the interface =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-exit.txt 2>&1 || true
+sleep 6
+# Three action pills: خروج spans x 78..210 at y 570, so its centre is (144, 570).
+adb shell input tap 144 570 || true
+sleep 3
+adb exec-out screencap -p > screenshots/exit-pill.png || true
+adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -4 > logs/after-exit.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-exit.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== tapping a tile opens the real app =="
 adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-tile.txt 2>&1 || true

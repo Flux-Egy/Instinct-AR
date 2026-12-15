@@ -143,6 +143,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
+            this.onExitRequested = { finish() }
             this.onPanelGeometryChanged = {
                 syncPanelContent()
                 this.scene.panels.firstOrNull { it.contentUrl != null }?.let { arrangement.save(it) }

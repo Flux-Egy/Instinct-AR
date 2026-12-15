@@ -53,6 +53,9 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when the environment menu selects a slot. */
     var onEnvironmentSelected: ((String) -> Unit)? = null
 
+    /** Fired by the خروج pill, which leaves the interface. */
+    var onExitRequested: (() -> Unit)? = null
+
     /** Fired when a glyph on the focused panel's control pill is tapped. */
     var onPanelAction: ((Panel, PillIcon) -> Unit)? = null
 
@@ -329,12 +332,19 @@ class OverlayView(context: Context) : View(context) {
             return true
         }
         val tiles = launcher.tiles ?: LauncherCatalog.pageOne.tiles
-        // Top pill: the middle glyph (mountain) opens the environment menu.
-        if (kotlin.math.abs(y - Spec.TOP_PILL_Y) <= Spec.TOP_PILL_H &&
-            kotlin.math.abs(x - Spec.REF_W / 2f) <= 18f
-        ) {
-            scene = scene.copy(envMenu = true)
-            return true
+        // Top pill: the middle glyph (mountain) opens the environment menu, the right glyph (grid)
+        // opens the list of the user's own apps. The left glyph is drawn only: the reference never
+        // shows it pressed, so nothing is invented for it.
+        if (kotlin.math.abs(y - Spec.TOP_PILL_Y) <= Spec.TOP_PILL_H) {
+            val gx = Spec.REF_W / 2f
+            if (kotlin.math.abs(x - gx) <= 18f) {
+                scene = scene.copy(envMenu = true)
+                return true
+            }
+            if (kotlin.math.abs(x - (gx + 34f)) <= 16f) {
+                onArrangeRequested?.invoke()
+                return true
+            }
         }
 
         // Palm button: the round button beside the lower left of the frame opens and closes the
@@ -377,6 +387,7 @@ class OverlayView(context: Context) : View(context) {
             val arrangeLeft = startX + Spec.ACTION_PILL_W + gap
             val openLeft = startX + (Spec.ACTION_PILL_W + gap) * 2f
             when {
+                x >= startX && x <= startX + Spec.ACTION_PILL_W -> onExitRequested?.invoke()
                 x >= arrangeLeft && x <= arrangeLeft + Spec.ACTION_PILL_W -> onArrangeRequested?.invoke()
                 x >= openLeft && x <= openLeft + Spec.ACTION_PILL_W -> onOpenPanel?.invoke()
             }
