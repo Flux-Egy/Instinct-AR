@@ -236,12 +236,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val height = (panel.height * scale).toInt() - sideInset - bottomInset
         val left = (panel.left * scale).toInt() + sideInset
         val top = (panel.top * scale).toInt() + sideInset
-        val params = FrameLayout.LayoutParams(width.coerceAtLeast(1), height.coerceAtLeast(1))
-        params.leftMargin = left
-        params.topMargin = top
-        panelContent.layoutParams = params
-        panelContent.visibility = View.VISIBLE
-        Log.i(TAG, "panel content ${width}x$height at $left,$top")
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        val current = panelContent.layoutParams as? FrameLayout.LayoutParams
+        // Only touch the layout when something actually moved. Assigning the same params back makes
+        // the parent lay out again, which called this again, which laid out again: a relayout storm.
+        if (current == null || current.width != w || current.height != h ||
+            current.leftMargin != left || current.topMargin != top
+        ) {
+            val params = FrameLayout.LayoutParams(w, h)
+            params.leftMargin = left
+            params.topMargin = top
+            panelContent.layoutParams = params
+            Log.i(TAG, "panel content ${w}x$h at $left,$top")
+        }
+        if (panelContent.visibility != View.VISIBLE) panelContent.visibility = View.VISIBLE
     }
 
     /** Lists the apps on the device so the user can put his own into the launcher. */

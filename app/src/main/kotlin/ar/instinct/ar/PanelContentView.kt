@@ -4,9 +4,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 
@@ -21,7 +24,8 @@ class PanelContentView(context: Context) : FrameLayout(context) {
     private var currentUrl: String? = null
 
     init {
-        clipToOutline = true
+        // No outline clipping: with an outline the view can end up drawing nothing at all, and a
+        // panel whose page is invisible is worse than a page with square corners.
         background = GradientDrawable().apply {
             setColor(Color.WHITE)
             cornerRadius = 12f
@@ -39,7 +43,19 @@ class PanelContentView(context: Context) : FrameLayout(context) {
             created.settings.domStorageEnabled = true
             created.settings.loadWithOverviewMode = true
             created.settings.useWideViewPort = true
-            created.webViewClient = WebViewClient()
+            created.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    Log.i(TAG, "page finished $url")
+                }
+
+                override fun onReceivedError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    error: WebResourceError
+                ) {
+                    Log.i(TAG, "page error ${error.errorCode} ${request.url}")
+                }
+            }
             created.setBackgroundColor(Color.WHITE)
             created.layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -62,5 +78,9 @@ class PanelContentView(context: Context) : FrameLayout(context) {
         web?.destroy()
         web = null
         currentUrl = null
+    }
+
+    private companion object {
+        const val TAG = "InstinctWeb"
     }
 }

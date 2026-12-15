@@ -91,6 +91,8 @@ adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs
 sleep 6
 adb exec-out screencap -p > screenshots/panel-before-drag.png || true
 adb logcat -d -s InstinctAR | grep "panel content" > logs/content.txt 2>&1 || true
+adb logcat -d -s InstinctWeb > logs/webview.txt 2>&1 || true
+adb shell dumpsys activity top > logs/hierarchy.txt 2>&1 || true
 adb shell input swipe 288 589 288 500 300 || true
 sleep 2
 echo "pid after move: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
