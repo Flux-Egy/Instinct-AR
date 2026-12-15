@@ -574,9 +574,17 @@ if not panel or not content:
 yaw, (left, top, right, bottom) = panel
 w, h, cx, cy = content
 print(f"yaw {yaw}: frame {left},{top},{right},{bottom}, page {w}x{h} at {cx},{cy}")
-ok = cx == left + 4 and cy == top + 4
-print("page sits inside the turned frame" if ok else "MISMATCH: the page did not follow its frame")
-raise SystemExit(0 if ok else 1)
+# The last capture asks for a 30 degree turn. If the scene never turned, the page can sit perfectly
+# inside an unturned frame and prove nothing, so the turn itself is checked first.
+turned = abs(yaw - 30.0) < 0.5
+inside = cx == left + 4 and cy == top + 4
+if not turned:
+    print(f"MISMATCH: the scene did not turn (yaw {yaw}, expected 30.0)")
+elif not inside:
+    print("MISMATCH: the page did not follow its frame")
+else:
+    print("page sits inside the turned frame")
+raise SystemExit(0 if (turned and inside) else 1)
 PY
 anchor_fail=$?
 echo "anchor check exit=$anchor_fail" >> logs/anchor-check.txt

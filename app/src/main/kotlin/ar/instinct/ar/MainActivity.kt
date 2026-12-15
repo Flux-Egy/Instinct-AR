@@ -25,6 +25,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -797,13 +799,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             try {
                 val provider = providerFuture.get()
                 val preview = Preview.Builder()
-                    .setTargetResolution(Size(PREVIEW_W, PREVIEW_H))
+                    .setResolutionSelector(
+                        resolution(PREVIEW_W, PREVIEW_H, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+                    )
                     .build()
                 preview.setSurfaceProvider(previewView.surfaceProvider)
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    .setTargetResolution(Size(ANALYSIS_W, ANALYSIS_H))
+                    .setResolutionSelector(
+                        resolution(ANALYSIS_W, ANALYSIS_H, ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+                    )
                     .build()
                 analysis.setAnalyzer(analysisExecutor) { image ->
                     feedBackdrop(image)
@@ -888,6 +894,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    /** Asks the camera for a size, with a rule for what to do when the sensor does not offer it. */
+    private fun resolution(width: Int, height: Int, fallback: Int): ResolutionSelector =
+        ResolutionSelector.Builder()
+            .setResolutionStrategy(ResolutionStrategy(Size(width, height), fallback))
+            .build()
+
     /**
      * Says out loud what the camera path is doing: how many frames arrived, how fast, how many were
      * dropped and what one cost. Frame rate is otherwise invisible from a screenshot.
@@ -931,6 +943,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        // A capture that fixes the head turn keeps it: the sensor would pull the room back to the real
+        // azimuth within a second and quietly empty the anchoring check of meaning.
+        if (fixedYaw != null) return
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
@@ -942,6 +957,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (fixedYaw != null) return
         val rotation = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         val orientation = FloatArray(3)
@@ -1005,9 +1021,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val EXTRA_ENV = "env"
         const val EXTRA_YAW = "yaw"
 
-        /** Preview and analysis sizes. The backdrop is 96 pixels wide, so these are already generous. */
-        private const val PREVIEW_W = 1280
-        private const val PREVIEW_H = 720
+        /** Preview and analysis sizes. The backdrop is 96 pixels wide, so analysis stays small. */
+        private const val PREVIEW_W = 1920
+        private const val PREVIEW_H = 1080
         private const val ANALYSIS_W = 640
         private const val ANALYSIS_H = 480
 
