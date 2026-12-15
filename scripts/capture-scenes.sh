@@ -299,6 +299,27 @@ adb logcat -d -s InstinctAR | grep "panel action" > logs/webpill.txt 2>&1 || tru
 adb logcat -d -b crash > logs/crash-webpill.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== open and close a panel six times =="
+adb shell am force-stop ar.instinct.ar
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-repeat.txt 2>&1 || true
+sleep 6
+for round in 1 2 3 4 5 6; do
+  # فتح لوحة opens a panel at the default rectangle; the red X of its pill sits at (376, 241).
+  adb shell input tap 420 570 || true
+  sleep 3
+  adb shell input tap 376 241 || true
+  sleep 2
+done
+adb exec-out screencap -p > screenshots/panel-repeat.png || true
+echo "pid after repeat: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
+adb shell dumpsys meminfo ar.instinct.ar | grep -E "TOTAL PSS|Java Heap|Native Heap" | head -3 > logs/meminfo-repeat.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-repeat.txt 2>&1 || true
+adb logcat -d -s InstinctAR | grep -c "panel content" > logs/repeat-count.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== panel geometry survives a restart =="
 adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
