@@ -70,7 +70,7 @@ object Fixtures {
 
     val hud = Scene(
         hud = HudState(
-            hintLines = listOf("اجمع ثلاث أضواء، وبعدين دوّر على باب", "الخروج"),
+            hintLines = listOf("اجمع ثلاثة أضواء، ثم ابحث عن الباب", "الخروج"),
             counter = "الأضواء: 0 من 3",
             progress = 0.45f
         )

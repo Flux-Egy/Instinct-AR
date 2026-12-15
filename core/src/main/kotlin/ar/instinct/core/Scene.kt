@@ -118,9 +118,9 @@ object Environments {
     val options = listOf(
         EnvOption("beach", "شاطئ", EnvGlyph.PHOTO),
         EnvOption("cinema", "سينما مظلمة", EnvGlyph.FILM),
-        EnvOption("room", "غرفتك", EnvGlyph.FRAME),
+        EnvOption("room", "الغرفة", EnvGlyph.FRAME),
         EnvOption("lounge", "صالة فخمة", EnvGlyph.PHOTO),
-        EnvOption("stars", "ليل النجوم", EnvGlyph.PHOTO),
+        EnvOption("stars", "ليلة النجوم", EnvGlyph.PHOTO),
         EnvOption("lake", "بحيرة", EnvGlyph.PHOTO)
     )
 

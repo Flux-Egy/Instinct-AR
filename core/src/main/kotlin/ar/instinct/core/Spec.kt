@@ -98,7 +98,7 @@ object Spec {
     const val ICON_ROW2_Y = 470f
     const val ICON_LABEL = 20f
     const val ICON_LABEL_GAP = 12f
-    const val ACTION_PILL_W = 112f
+    const val ACTION_PILL_W = 132f
     const val ACTION_PILL_H = 30f
     const val ACTION_PILL_Y = 570f
     /** Label size for the launcher's action pills; Arabic must stay legible on a 1080-wide phone. */

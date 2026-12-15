@@ -283,11 +283,11 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
         }
 
         // Action pills
-        val gap = 10f
+        val gap = 12f
         val totalW = Spec.ACTION_PILL_W * 2f + gap
         val startX = Spec.REF_W / 2f - totalW / 2f
         actionPill(c, startX, "خروج", a)
-        actionPill(c, startX + Spec.ACTION_PILL_W + gap, "رتّب قدامي", a)
+        actionPill(c, startX + Spec.ACTION_PILL_W + gap, "إضافة تطبيقات", a)
 
         // Page arrow
         chevron(c, Spec.REF_W / 2f + totalW / 2f + 22f, Spec.ACTION_PILL_Y, 7f, -1f)
@@ -312,22 +312,40 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
     }
 
     private fun listGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float) {
+        val w = 15f
+        val h = 2.4f
         for (i in -1..1) {
-            c.line(x - 7f, y + i * 5f, x + 7f, y + i * 5f, alphaOf(Palette.GLYPH_DIM, alpha), 1.6f)
+            val cy = y + i * 5.5f
+            c.fillRoundRect(x - w / 2f, cy - h / 2f, x + w / 2f, cy + h / 2f, h / 2f, alphaOf(Palette.GLYPH, alpha))
         }
     }
 
     private fun mountainGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float, active: Boolean) {
         val color = if (active) Palette.GLYPH else alphaOf(Palette.GLYPH_DIM, alpha)
-        c.polyline(floatArrayOf(x - 8f, y + 5f, x - 1f, y - 6f, x + 4f, y + 5f), color, 1.6f)
-        c.polyline(floatArrayOf(x + 1f, y + 5f, x + 6f, y - 1f, x + 9f, y + 5f), color, 1.6f)
+        val w = 2f
+        // One ridge line with two peaks, drawn in the same 15 x 12 box as the other pill glyphs.
+        c.polyline(
+            floatArrayOf(
+                x - 7.5f, y + 5.5f, x - 2.5f, y - 5.5f, x + 1.5f, y + 5.5f
+            ),
+            color, w
+        )
+        c.polyline(
+            floatArrayOf(
+                x + 0.5f, y + 5.5f, x + 4.5f, y - 1.5f, x + 7.5f, y + 5.5f
+            ),
+            color, w
+        )
     }
 
     private fun gridGlyph(c: Canvas2D, x: Float, y: Float, alpha: Float) {
-        val s = 3.4f
+        val d = 6.4f
+        val gap = 1.6f
         for (dx in listOf(-1f, 1f)) {
             for (dy in listOf(-1f, 1f)) {
-                c.fillRoundRect(x + dx * 5f - s, y + dy * 5f - s, x + dx * 5f + s, y + dy * 5f + s, 1.2f, alphaOf(Palette.GLYPH, alpha))
+                val cx = x + dx * (d / 2f + gap / 2f)
+                val cy = y + dy * (d / 2f + gap / 2f)
+                c.fillRoundRect(cx - d / 2f, cy - d / 2f, cx + d / 2f, cy + d / 2f, 1.7f, alphaOf(Palette.GLYPH, alpha))
             }
         }
     }
