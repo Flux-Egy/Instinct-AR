@@ -171,5 +171,11 @@ passthrough on a real phone. See `docs/LIMITS.md`.
 | A panel stays in the room as the head turns | `--es yaw 0/10/-10/30` with a real page open | `anchor-yaw-0.png` … `anchor-yaw-30.png`, `logs/anchor.txt`, `logs/anchor-check.txt` |
 
 The anchoring step is checked, not just captured: `logs/anchor-check.txt` fails the run when the
-page is not four pixels inside the frame the room moved. `--es yaw <degrees>` is a capture aid; the
-live app always follows the rotation sensor.
+scene did not turn to the requested angle, or when the page is not four pixels inside the frame the
+room moved. `--es yaw <degrees>` is a capture aid; the live app always follows the rotation sensor,
+and the sensor is left unregistered while a fixed turn is set (it pulled the room back to the real
+azimuth within a second and emptied the check of meaning).
+
+The camera's bound sizes are in `logs/camera.txt` on every run. The preview asks for 1080p through a
+ResolutionSelector and falls back downward; a target size set the older way was ignored and the
+preview bound at 640x480, which is soft once it fills the frame.
