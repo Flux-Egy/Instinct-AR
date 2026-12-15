@@ -144,6 +144,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
             this.onPanelAction = { panel, icon -> handlePanelAction(panel, icon) }
             this.onExitRequested = { finish() }
+            this.onPanelScrub = { _, fraction ->
+                Log.i(TAG, "scrub to ${(fraction * 100).toInt()}%")
+                videoContent.seekToFraction(fraction)
+            }
             this.onPanelGeometryChanged = {
                 syncPanelContent()
                 this.scene.panels.firstOrNull { it.contentUrl != null }?.let { arrangement.save(it) }
@@ -514,6 +518,26 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    /**
+     * Back closes what is open before it leaves the app: a panel first, then the environment menu.
+     * Without this, back was a one-way door out of a panel.
+     */
+    @Deprecated("The platform's dispatcher is the modern path, but this keeps back working on 26+")
+    override fun onBackPressed() {
+        val scene = overlay.scene
+        if (scene.panels.isNotEmpty()) {
+            Log.i(TAG, "back closes the panel")
+            closePanel()
+            return
+        }
+        if (scene.envMenu) {
+            Log.i(TAG, "back closes the environment menu")
+            overlay.scene = scene.copy(envMenu = false)
+            return
+        }
+        super.onBackPressed()
+    }
 
     override fun onDestroy() {
         overlay.removeCallbacks(progressTick)

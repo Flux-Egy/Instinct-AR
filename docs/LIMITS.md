@@ -53,3 +53,13 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   glyph opens the list of the user's own apps.
 - The خروج action pill leaves the interface. The رتّب قدامي pill opens the app picker and the
   فتح لوحة pill opens a panel; all three act.
+
+## Dead ends that were closed
+
+- The environment menu used to be a dead end: the only way out was to pick an environment. A tap
+  away from the slots now closes it.
+- The page arrow beside the action pills was drawn but inert. It now turns to the next page.
+- The media bar under a video panel was drawn like a scrubber but could not be dragged. Dragging it
+  now seeks the clip.
+- Back used to leave the whole app while a panel was open. It now closes the panel first, then the
+  environment menu, and only then leaves.

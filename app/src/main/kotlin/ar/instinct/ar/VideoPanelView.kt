@@ -118,6 +118,16 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         publish()
     }
 
+    /** Jumps to a fraction of the clip, for dragging the media bar. */
+    fun seekToFraction(fraction: Float) {
+        if (!prepared) return
+        val mp = player ?: return
+        val duration = runCatching { mp.duration }.getOrDefault(0)
+        if (duration <= 0) return
+        runCatching { mp.seekTo((duration * fraction.coerceIn(0f, 1f)).toInt()) }
+        publish()
+    }
+
     fun setMuted(value: Boolean) {
         muted = value
         val volume = if (muted) 0f else 1f

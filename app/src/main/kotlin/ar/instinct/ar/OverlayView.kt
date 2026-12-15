@@ -15,6 +15,7 @@ import ar.instinct.core.LauncherCatalog
 import ar.instinct.core.LauncherState
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
+import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Scene
 import ar.instinct.core.ScenePainter
@@ -53,6 +54,9 @@ class OverlayView(context: Context) : View(context) {
     /** Fired when the environment menu selects a slot. */
     var onEnvironmentSelected: ((String) -> Unit)? = null
 
+    /** Fired while the media bar of a video panel is dragged, with the fraction of the clip. */
+    var onPanelScrub: ((Panel, Float) -> Unit)? = null
+
     /** Fired by the خروج pill, which leaves the interface. */
     var onExitRequested: (() -> Unit)? = null
 
@@ -62,7 +66,7 @@ class OverlayView(context: Context) : View(context) {
     /** Fired after a panel has been moved or resized, so the arrangement can be saved. */
     var onPanelGeometryChanged: (() -> Unit)? = null
 
-    private enum class Drag { NONE, MOVE, RESIZE }
+    private enum class Drag { NONE, MOVE, RESIZE, SCRUB }
     private var drag = Drag.NONE
     private var dragPanelId: String? = null
     private var dragStartX = 0f
@@ -136,7 +140,12 @@ class OverlayView(context: Context) : View(context) {
             kotlin.math.abs(x - focused.centerX) <= Spec.HANDLE_W / 2f + 12f
         val onBracket = kotlin.math.abs(x - focused.right) <= Spec.BRACKET_ARM + 10f &&
             kotlin.math.abs(y - focused.bottom) <= Spec.BRACKET_ARM + 10f
+        val barY = focused.bottom + Spec.MEDIA_BAR_H + 6f
+        val onBar = focused.kind == PanelKind.VIDEO &&
+            kotlin.math.abs(y - barY) <= 18f &&
+            kotlin.math.abs(x - focused.centerX) <= Spec.MEDIA_BAR_W / 2f + 10f
         drag = when {
+            onBar -> Drag.SCRUB
             onBracket -> Drag.RESIZE
             onHandle -> Drag.MOVE
             else -> Drag.NONE
@@ -186,8 +195,14 @@ class OverlayView(context: Context) : View(context) {
                         centerY = dragStartTop + h / 2f
                     )
                 }
-                Drag.NONE -> panel
+                Drag.SCRUB -> panel
             }
+        }
+        if (drag == Drag.SCRUB) {
+            val panel = panels.firstOrNull { it.id == id } ?: return false
+            val left = panel.centerX - Spec.MEDIA_BAR_W / 2f
+            val fraction = ((x - left) / Spec.MEDIA_BAR_W).coerceIn(0f, 1f)
+            onPanelScrub?.invoke(panel, fraction)
         }
         if (changed) scene = scene.copy(panels = panels)
         return changed
@@ -289,6 +304,10 @@ class OverlayView(context: Context) : View(context) {
                     return true
                 }
             }
+            // A tap anywhere else closes the menu. Without this the menu was a dead end: the only
+            // way out was to pick an environment.
+            Log.i(tag, "env menu dismissed")
+            scene = scene.copy(envMenu = false)
             return true
         }
 
@@ -378,6 +397,16 @@ class OverlayView(context: Context) : View(context) {
                 return true
             }
         }
+        // The page arrow beside the pills turns to the next page, wrapping back after the last one.
+        val chevronX = Spec.REF_W / 2f + (Spec.ACTION_PILL_W * 3f + 24f) / 2f + 22f
+        val chevronDx = x - chevronX
+        val chevronDy = y - Spec.ACTION_PILL_Y
+        if (chevronDx * chevronDx + chevronDy * chevronDy <= 26f * 26f) {
+            Log.i(tag, "page arrow")
+            changePage(1)
+            return true
+        }
+
         // Action pills: خروج, إضافة تطبيقات, فتح لوحة.
         val gap = 12f
         val totalW = Spec.ACTION_PILL_W * 3f + gap * 2f

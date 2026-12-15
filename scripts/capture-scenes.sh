@@ -130,6 +130,34 @@ done
 
 echo "== crash buffers =="
 cat logs/crash.txt || true
+echo "== environment menu closes on a tap away from the slots =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-env-dismiss.txt 2>&1 || true
+sleep 6
+adb shell input tap 288 258 || true
+sleep 2
+adb exec-out screencap -p > screenshots/env-menu-open.png || true
+adb shell input tap 500 900 || true
+sleep 2
+adb exec-out screencap -p > screenshots/env-menu-dismissed.png || true
+adb logcat -d -s InstinctTouch | grep -E "env menu dismissed" > logs/env-dismiss.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-env-dismiss.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== the page arrow turns to the next page =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene launcher > logs/launch-page-arrow.txt 2>&1 || true
+sleep 6
+adb exec-out screencap -p > screenshots/page-arrow-before.png || true
+# The arrow sits at (520, 570), past the three action pills.
+adb shell input tap 520 570 || true
+sleep 2
+adb exec-out screencap -p > screenshots/page-arrow-after.png || true
+adb logcat -d -s InstinctTouch | grep "page arrow" > logs/page-arrow.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-page-arrow.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== pick an app from the picker =="
 adb shell am force-stop ar.instinct.ar
 # Start from a clean list so the pick in this step is the only one that can be in the capture.
@@ -161,6 +189,18 @@ sleep 3
 adb exec-out screencap -p > screenshots/exit-pill.png || true
 adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -4 > logs/after-exit.txt 2>&1 || true
 adb logcat -d -b crash > logs/crash-exit.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== back closes the panel before leaving the app =="
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene webpanel > logs/launch-back.txt 2>&1 || true
+sleep 7
+adb shell input keyevent 4 || true
+sleep 2
+adb exec-out screencap -p > screenshots/back-closes-panel.png || true
+echo "pid after back: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
+adb logcat -d -s InstinctAR | grep "back closes" > logs/back.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-back.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 echo "== tapping a tile opens the real app =="
@@ -205,6 +245,11 @@ adb logcat -d -s InstinctVideo > logs/video.txt 2>&1 || true
 adb shell input tap 229 256 || true
 sleep 2
 adb exec-out screencap -p > screenshots/videopanel-paused.png || true
+# Dragging the media bar scrubs the clip: the bar runs from x 188 to 388 at y 592.
+adb shell input swipe 200 592 380 592 400 || true
+sleep 2
+adb exec-out screencap -p > screenshots/videopanel-scrubbed.png || true
+adb logcat -d -s InstinctAR | grep "scrub to" > logs/video-scrub.txt 2>&1 || true
 adb shell input tap 376 256 || true
 sleep 2
 adb exec-out screencap -p > screenshots/videopanel-closed.png || true
