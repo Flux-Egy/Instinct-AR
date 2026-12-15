@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -44,6 +45,9 @@ class OverlayView(context: Context) : View(context) {
     var apps: AppRepository? = null
     var backdrop: BackdropBlur? = null
 
+    /** Draw cost counters, filled by onDraw and read by the camera stats line. */
+    var paintMillis: AtomicLong? = null
+    var paintCount: AtomicLong? = null
     /** The user's own apps, added from the picker; empty means the built-in catalogue. */
     var userTiles: List<LauncherTile> = emptyList()
         set(value) {
@@ -346,6 +350,7 @@ class OverlayView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        val drawStarted = android.os.SystemClock.uptimeMillis()
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
@@ -358,6 +363,10 @@ class OverlayView(context: Context) : View(context) {
             height.toFloat()
         )
         drawPressFeedback(canvas)
+        // What one whole overlay draw costs, so the camera stats can say whether drawing is what caps
+        // the frame rate rather than the camera or the backdrop.
+        paintMillis?.addAndGet(android.os.SystemClock.uptimeMillis() - drawStarted)
+        paintCount?.incrementAndGet()
     }
 
     /** Draws the highlight on the control under the finger, over its painted box only. */

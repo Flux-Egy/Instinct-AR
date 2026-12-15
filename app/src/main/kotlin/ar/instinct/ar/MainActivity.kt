@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var arrangement: ArrangementStore
     private lateinit var videoContent: VideoPanelView
     private var expandedFrom: Panel? = null
-    private val backdrop = BackdropBlur()
+    private lateinit var backdrop: BackdropBlur
 
     /**
      * Camera work runs here, not on the main thread: a frame has to be sampled, blurred and published
@@ -89,6 +89,23 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val cameraFrames = AtomicLong()
     private val cameraDropped = AtomicLong()
     private val analysisMillis = AtomicLong()
+
+    /** Every frame the camera hands us, including the ones the backdrop throttle throws away. */
+    private val cameraDelivered = AtomicLong()
+    private var statsDelivered = 0L
+    private var statsDropped = 0L
+
+    /** Milliseconds between one camera frame and the next, as they arrive at our door. */
+    private val cameraIntervalMillis = AtomicLong()
+    private var lastCameraAt = 0L
+    private var statsIntervalSum = 0L
+
+    /** How long the overlay takes to draw, and how many times it drew, for the camera stats line. */
+    private val paintMillis = AtomicLong()
+    private val paintCount = AtomicLong()
+
+    /** Set by the capture: how often the backdrop may take a frame, and how big it is. */
+    private var backdropIntervalMs = BACKDROP_INTERVAL_MS
     private var lastBackdropAt = 0L
     private var statsFrames = 0L
     private var statsAt = 0L
@@ -165,6 +182,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         addedApps = AddedApps(this)
         arrangement = ArrangementStore(this)
 
+        backdrop = BackdropBlur(
+            width = intent?.getIntExtra(EXTRA_BACKDROP, BackdropBlur.WIDTH) ?: BackdropBlur.WIDTH,
+            height = intent?.getIntExtra(EXTRA_BACKDROP, BackdropBlur.WIDTH)
+                ?.let { it * BackdropBlur.HEIGHT / BackdropBlur.WIDTH } ?: BackdropBlur.HEIGHT
+        )
+        backdropIntervalMs = intent?.getIntExtra(EXTRA_THROTTLE, BACKDROP_INTERVAL_MS.toInt())?.toLong()
+            ?: BACKDROP_INTERVAL_MS
         val root = TouchRoot(this)
         previewView = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -872,14 +896,40 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     feedBackdrop(image)
                 }
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                // A capture can ask for one stream at a time: two streams on one camera compete for
+                // buffers, and the only way to price that is to run each on its own.
+                when (intent?.getStringExtra(EXTRA_STREAMS) ?: STREAMS_BOTH) {
+                    STREAMS_ANALYSIS -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, analysis
+                    )
+                    STREAMS_PREVIEW -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview
+                    )
+                    else -> provider.bindToLifecycle(
+                        this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                    )
+                }
                 Log.i(
                     TAG,
                     "camera bound preview=${preview.resolutionInfo?.resolution} " +
-                        "analysis=${analysis.resolutionInfo?.resolution}"
+                        "analysis=${analysis.resolutionInfo?.resolution} " +
+                        "streams=${intent?.getStringExtra(EXTRA_STREAMS) ?: STREAMS_BOTH} " +
+                        "throttleMs=$backdropIntervalMs " +
+                        "backdrop=${backdrop.width}x${backdrop.height}"
                 )
                 lastBackdropAt = 0L
+                lastCameraAt = 0L
                 statsFrames = 0L
+                statsDelivered = 0L
+                statsDropped = 0L
+                statsIntervalSum = 0L
+                cameraIntervalMillis.set(0)
+                cameraDelivered.set(0)
+                backdrop.resetTimings()
+                paintMillis.set(0)
+                paintCount.set(0)
+                overlay.paintMillis = paintMillis
+                overlay.paintCount = paintCount
                 statsAt = SystemClock.uptimeMillis()
                 overlay.removeCallbacks(statsTick)
                 overlay.postDelayed(statsTick, STATS_INTERVAL_MS)
@@ -919,7 +969,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     private fun feedBackdrop(image: ImageProxy) {
         val now = SystemClock.uptimeMillis()
-        if (now - lastBackdropAt < BACKDROP_INTERVAL_MS) {
+        // Count every frame the camera hands over, before the throttle decides anything, and the gap
+        // since the last one: that gap is the camera's own rate, not ours.
+        cameraDelivered.incrementAndGet()
+        if (lastCameraAt != 0L) cameraIntervalMillis.addAndGet(now - lastCameraAt)
+        lastCameraAt = now
+        if (now - lastBackdropAt < backdropIntervalMs) {
             cameraDropped.incrementAndGet()
             image.close()
             return
@@ -964,25 +1019,54 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private val statsTick = object : Runnable {
         override fun run() {
             val frames = cameraFrames.get()
+            val delivered = cameraDelivered.get()
+            val dropped = cameraDropped.get()
             val now = SystemClock.uptimeMillis()
             val elapsed = now - statsAt
             if (elapsed > 0) {
                 val fps = (frames - statsFrames) * 1000f / elapsed
-                val perFrame = if (frames > 0) analysisMillis.get().toFloat() / frames else 0f
+                val arrived = (delivered - statsDelivered) * 1000f / elapsed
+                val newFrames = frames - statsFrames
+                val gaps = delivered - statsDelivered - 1
+                val interval = if (gaps > 0) {
+                    (cameraIntervalMillis.get() - statsIntervalSum).toFloat() / gaps
+                } else 0f
+                val perFrame = if (newFrames > 0) analysisMillis.get().toFloat() / frames else 0f
+                val draws = paintCount.get()
+                val paint = if (draws > 0) paintMillis.get().toFloat() / draws else 0f
+                val samples = backdrop.sampleMs.get()
+                val blurs = backdrop.blurMs.get()
+                val publishes = backdrop.publishMs.get()
+                val taken = if (newFrames > 0) newFrames else 1
                 Log.i(
                     TAG,
                     String.format(
                         java.util.Locale.US,
-                        "camera stats frames=%d fps=%.1f dropped=%d analysisMs=%.1f backdrop=%dx%d",
+                        "camera stats frames=%d fps=%.1f dropped=%d deliveredFps=%.1f gapMs=%.1f " +
+                            "analysisMs=%.1f sampleMs=%.1f blurMs=%.1f publishMs=%.1f paintMs=%.1f " +
+                            "draws=%d backdrop=%dx%d",
                         frames,
                         fps,
-                        cameraDropped.get(),
+                        dropped,
+                        arrived,
+                        interval,
                         perFrame,
-                        BackdropBlur.WIDTH,
-                        BackdropBlur.HEIGHT
+                        samples.toFloat() / taken,
+                        blurs.toFloat() / taken,
+                        publishes.toFloat() / taken,
+                        paint,
+                        draws,
+                        backdrop.width,
+                        backdrop.height
                     )
                 )
                 statsFrames = frames
+                statsDelivered = delivered
+                statsDropped = dropped
+                statsIntervalSum = cameraIntervalMillis.get()
+                backdrop.resetTimings()
+                paintMillis.set(0)
+                paintCount.set(0)
                 statsAt = now
             }
             overlay.postDelayed(this, STATS_INTERVAL_MS)
@@ -1079,6 +1163,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val EXTRA_YAW = "yaw"
         /** A page to load instead of the default, so a capture can use a page that is always there. */
         const val EXTRA_URL = "url"
+
+        /** Camera experiments: backdrop width, backdrop throttle in milliseconds, and which streams. */
+        const val EXTRA_BACKDROP = "backdrop"
+        const val EXTRA_THROTTLE = "throttle"
+        const val EXTRA_STREAMS = "streams"
+        const val STREAMS_BOTH = "both"
+        const val STREAMS_ANALYSIS = "analysis"
+        const val STREAMS_PREVIEW = "preview"
 
         /** Preview and analysis sizes. The backdrop is 96 pixels wide, so analysis stays small. */
         private const val PREVIEW_W = 1920

@@ -2,27 +2,51 @@ package ar.instinct.ar
 
 import android.graphics.Bitmap
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Keeps a small, blurred copy of what is behind the interface so frosted glass has something real to
- * show. It works on a 96x170 bitmap, which costs a fraction of a full-frame blur, and the canvas
- * scales it back up with filtering. That is the lightweight fallback: no full-resolution blur, no
- * extra render pass over the camera texture.
+ * show. It works on a tiny bitmap, which costs a fraction of a full-frame blur, and the canvas scales
+ * it back up with filtering. That is the lightweight fallback: no full-resolution blur, no extra
+ * render pass over the camera texture.
+ *
+ * The size is a choice, not a constant: the camera path asks for the smallest backdrop that still
+ * reads as a picture of the room, and a capture can ask for a different size to price the work.
+ *
+ * Two bitmaps are kept and swapped instead of a new one being allocated per frame, so a live camera
+ * does not leave 65 KB of garbage behind it thirty times a second.
  */
-class BackdropBlur {
+class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
 
     @Volatile
     var bitmap: Bitmap? = null
         private set
 
-    private var pixels = IntArray(WIDTH * HEIGHT)
+    private var pixels = IntArray(width * height)
+    private val scratch = IntArray(width * height)
+
+    /** Where the time goes, in milliseconds, since the last reset. Read by the camera stats line. */
+    val sampleMs = AtomicLong(0)
+    val blurMs = AtomicLong(0)
+    val publishMs = AtomicLong(0)
+
+    private var front = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private var back = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+
+    fun resetTimings() {
+        sampleMs.set(0)
+        blurMs.set(0)
+        publishMs.set(0)
+    }
 
     /** Feed a camera frame or any background bitmap; safe to call from a background thread. */
     fun update(source: Bitmap) {
         if (source.width <= 0 || source.height <= 0) return
-        val small = Bitmap.createScaledBitmap(source, WIDTH, HEIGHT, true)
-        small.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        val started = android.os.SystemClock.uptimeMillis()
+        val small = Bitmap.createScaledBitmap(source, width, height, true)
+        small.getPixels(pixels, 0, width, 0, 0, width, height)
         if (small !== source) small.recycle()
+        sampleMs.addAndGet(android.os.SystemClock.uptimeMillis() - started)
         finish()
     }
 
@@ -33,14 +57,15 @@ class BackdropBlur {
      */
     fun updateFromRgba(buffer: ByteBuffer, width: Int, height: Int, rowStride: Int, pixelStride: Int) {
         if (width <= 0 || height <= 0 || rowStride <= 0 || pixelStride < 3) return
+        val started = android.os.SystemClock.uptimeMillis()
         val src = buffer.duplicate()
         val limit = src.limit()
-        for (y in 0 until HEIGHT) {
-            val sy = (y * height / HEIGHT).coerceIn(0, height - 1)
+        for (y in 0 until this.height) {
+            val sy = (y * height / this.height).coerceIn(0, height - 1)
             val rowStart = sy * rowStride
-            val out = y * WIDTH
-            for (x in 0 until WIDTH) {
-                val sx = (x * width / WIDTH).coerceIn(0, width - 1)
+            val out = y * this.width
+            for (x in 0 until this.width) {
+                val sx = (x * width / this.width).coerceIn(0, width - 1)
                 val i = rowStart + sx * pixelStride
                 if (i + 2 < limit) {
                     val r = src.get(i).toInt() and 0xFF
@@ -50,21 +75,27 @@ class BackdropBlur {
                 }
             }
         }
+        sampleMs.addAndGet(android.os.SystemClock.uptimeMillis() - started)
         finish()
     }
 
     /** Blurs the sampled pixels and publishes them for the next draw. */
     private fun finish() {
-        boxBlur(pixels, WIDTH, HEIGHT, RADIUS, PASSES)
-        val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        out.setPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
-        val previous = bitmap
-        bitmap = out
-        previous?.recycle()
+        val blurStart = android.os.SystemClock.uptimeMillis()
+        boxBlur(pixels, width, height, RADIUS, PASSES)
+        blurMs.addAndGet(android.os.SystemClock.uptimeMillis() - blurStart)
+        val publishStart = android.os.SystemClock.uptimeMillis()
+        back.setPixels(pixels, 0, width, 0, 0, width, height)
+        // Publish the filled bitmap and take the one the canvas is done with, so no frame allocates.
+        val next = front
+        front = back
+        back = next
+        bitmap = front
+        publishMs.addAndGet(android.os.SystemClock.uptimeMillis() - publishStart)
     }
 
     private fun boxBlur(data: IntArray, width: Int, height: Int, radius: Int, passes: Int) {
-        val temp = IntArray(data.size)
+        val temp = scratch
         repeat(passes) {
             // horizontal
             for (y in 0 until height) {

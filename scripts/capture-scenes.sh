@@ -519,6 +519,56 @@ adb logcat -d -b crash > logs/crash-camera.txt 2>&1 || true
 adb logcat -d > logs/logcat-camera.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== camera: where the frame time goes, and what each stream costs =="
+# Five scenes, each asking the app for a different camera configuration through intent extras. The
+# app logs every frame the camera hands over, the gap between frames, and the cost of each stage, so
+# the numbers say whether the rate is the camera's, ours, or the drawing's.
+: > logs/camera-stages.txt
+run_camera_scene() {
+  label="$1"; shift
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity "$@" > "logs/launch-camera-$label.txt" 2>&1 || true
+  sleep 14
+  echo "scene $label" >> logs/camera-stages.txt
+  adb logcat -d -s InstinctAR | grep -E "camera bound|camera stats" >> logs/camera-stages.txt 2>&1 || true
+  adb logcat -d -b crash > "logs/crash-camera-$label.txt" 2>&1 || true
+  adb exec-out screencap -p > "screenshots/camera-$label.png" || true
+  adb shell am force-stop ar.instinct.ar
+}
+run_camera_scene baseline
+run_camera_scene free --ei throttle 0
+run_camera_scene small --ei throttle 0 --ei backdrop 48
+run_camera_scene one-stream --ei throttle 0 --es streams analysis
+run_camera_scene preview-only --es streams preview
+python3 - logs/camera-stages.txt > logs/camera-stages-check.txt 2>&1 <<'PY'
+import re, sys
+scenes = {}
+label = None
+for line in open(sys.argv[1]).read().splitlines():
+    if line.startswith("scene "):
+        label = line.split()[1]
+        scenes.setdefault(label, [])
+    elif label:
+        scenes[label].append(line)
+missing = [s for s in ("baseline", "free", "small", "one-stream", "preview-only") if not scenes.get(s)]
+for name in ("baseline", "free", "small", "one-stream", "preview-only"):
+    stats = [l for l in scenes.get(name, []) if "camera stats" in l]
+    bound = [l for l in scenes.get(name, []) if "camera bound" in l]
+    if bound:
+        print(f"{name}: {bound[-1].split('InstinctAR: ')[-1]}")
+    if stats:
+        print(f"{name}: {stats[-1].split('InstinctAR: ')[-1]}")
+    else:
+        print(f"{name}: no camera stats line")
+if missing:
+    print("MISMATCH: no camera stats for " + ", ".join(missing))
+    raise SystemExit(1)
+print("every camera scene reported its numbers")
+PY
+camera_stages_fail=$?
+echo "camera stages check exit=$camera_stages_fail" >> logs/camera-stages-check.txt
+
 echo "== all ten environment slots, tapped in the menu =="
 adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
@@ -754,6 +804,10 @@ if [ "$anchor_fail" != "0" ]; then
 fi
 if [ "${tilt_fail:-0}" != "0" ]; then
   echo "the page did not lean with its window"
+  exit 1
+fi
+if [ "${camera_stages_fail:-0}" != "0" ]; then
+  echo "a camera scene reported no numbers"
   exit 1
 fi
 exit 0
