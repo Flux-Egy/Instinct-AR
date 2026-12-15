@@ -8,6 +8,13 @@
 # shell, one exit code.
 set -uo pipefail
 
+# The app has to be on the device before the first script runs: capture-windows.sh now runs first, and
+# it used to start before capture-scenes.sh had installed anything, so every tap in it went to a
+# device with no app and its first step passed on a screenshot of an empty screen.
+adb install -r apk/*.apk || { echo "the debug APK did not install" >&2; exit 1; }
+adb shell wm size 576x1024
+adb shell wm density 160
+
 failed=0
 bash scripts/capture-windows.sh || failed=1
 bash scripts/capture-scenes.sh || failed=1

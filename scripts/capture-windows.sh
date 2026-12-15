@@ -28,6 +28,7 @@ echo "== a window hosting a real page =="
 launch windows
 shot windows-one
 logs windows-one
+need logs/windows-one.txt "window open win-browser" "the window scene opened no window"
 stop
 
 echo "== two windows: bring the one behind forward, then drag the one in front =="

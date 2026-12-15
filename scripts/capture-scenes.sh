@@ -352,13 +352,23 @@ adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-repeat.txt 2>&1 || true
 sleep 6
 for round in 1 2 3 4 5 6; do
-  # فتح لوحة opens a panel at the default rectangle; the red X of its pill sits at (376, 241).
+  # فتح لوحة opens a window with a page in it, and that window's pill sits above it at y 431 with the
+  # red X last of four at x 336. The panel path's close at (376, 241) belongs to a pill that no longer
+  # exists in this flow, and tapping it opened and closed nothing.
   tap 420 570
   sleep 3
-  tap 376 241
+  tap 336 431
   sleep 2
 done
 shot panel-repeat
+adb logcat -d -s InstinctAR > logs/repeat-counts.txt 2>&1 || true
+opens=$(grep -c "window open win-browser" logs/repeat-counts.txt || true)
+closes=$(grep -c "window close win-browser" logs/repeat-counts.txt || true)
+echo "open and close six times: opens=$opens closes=$closes" >> logs/repeat-counts.txt
+if [ "$opens" -lt 6 ] || [ "$closes" -lt 6 ]; then
+  echo "the panel was not opened and closed six times: opens=$opens closes=$closes" >&2
+  exit 1
+fi
 echo "pid after repeat: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
 adb shell dumpsys meminfo ar.instinct.ar | grep -E "TOTAL PSS|Java Heap|Native Heap" | head -3 > logs/meminfo-repeat.txt 2>&1 || true
 need_nonempty logs/meminfo-repeat.txt "meminfo-repeat"
