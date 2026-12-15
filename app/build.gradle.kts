@@ -43,6 +43,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // The demo clip is played straight out of the APK, which needs it stored uncompressed. Without
+    // this the player had to copy it into the cache first, and that copy was a disk write on the
+    // main thread on the frame a video panel opened.
+    androidResources {
+        noCompress.add("mp4")
+    }
+
     kotlinOptions {
         jvmTarget = "17"
     }

@@ -122,15 +122,10 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         assetName = asset
         failed = false
         card.visibility = View.GONE
-        val file = copyAsset(asset) ?: run {
-            Log.i(TAG, "asset missing $asset")
-            setError("asset missing")
-            return
-        }
         val mp = MediaPlayer()
         player = mp
         try {
-            mp.setDataSource(file.absolutePath)
+            setSource(mp, asset)
             mp.isLooping = true
             mp.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
             mp.setOnPreparedListener {
@@ -154,6 +149,25 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
             release()
             setError("${error.javaClass.simpleName}")
         }
+    }
+
+    /**
+     * Points the player at the clip in the APK. The build stores it uncompressed, so it can be read
+     * where it is; copying it into the cache first was a disk write on the main thread on the frame
+     * the panel opened. The copy stays as a fallback for a build where the asset is compressed.
+     */
+    private fun setSource(mp: MediaPlayer, asset: String) {
+        val descriptor = try {
+            context.assets.openFd(asset)
+        } catch (error: Exception) {
+            null
+        }
+        if (descriptor != null) {
+            descriptor.use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            return
+        }
+        val file = copyAsset(asset) ?: throw java.io.IOException("asset missing $asset")
+        mp.setDataSource(file.absolutePath)
     }
 
     /** Says in Arabic that the clip did not play, and keeps a way to try again. */
@@ -281,6 +295,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         }
         player = null
         prepared = false
+        resumeOnReturn = false
         onProgress?.invoke(0, 0, false)
     }
 

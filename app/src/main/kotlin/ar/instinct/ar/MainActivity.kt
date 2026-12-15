@@ -11,6 +11,7 @@ import android.hardware.SensorManager
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.StrictMode
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
@@ -119,6 +120,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var statsAt = 0L
     private val backdropRepaint = Runnable { overlay.invalidate() }
 
+    /** Whether the interface is on screen, so a trim-memory request can tell a background app from a live one. */
+    private var onScreen = false
+
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             startCamera()
@@ -169,6 +173,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun startInterface() {
+        if (isDebuggable()) installStrictMode()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Full-bleed passthrough: the interface owns the whole frame, with no system bars.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1352,6 +1357,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        onScreen = true
         // A capture that fixes the head turn keeps it: the sensor would pull the room back to the real
         // azimuth within a second and quietly empty the anchoring check of meaning.
         if (fixedYaw != null) return
@@ -1360,15 +1366,66 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         if (::videoContent.isInitialized) videoContent.resumeAfterBackground()
         if (::panelContent.isInitialized) panelContent.resumeAfterBackground()
+        // A page dropped under memory pressure comes back rather than leaving an empty panel.
+        overlay.scene.panels.firstOrNull { it.contentUrl != null }?.let { panel ->
+            if (::panelContent.isInitialized) panel.contentUrl?.let { panelContent.show(it) }
+        }
+        if (overlay.scene.panels.any { it.kind == PanelKind.VIDEO }) {
+            overlay.removeCallbacks(progressTick)
+            overlay.post(progressTick)
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        onScreen = false
         sensorManager?.unregisterListener(this)
         // A clip or a page that keeps playing after the user leaves the interface is audio he cannot
         // see or stop, on a phone that goes into a pocket. Both are picked up again on the way back.
         if (::videoContent.isInitialized) videoContent.pauseForBackground()
         if (::panelContent.isInitialized) panelContent.pauseForBackground()
+        // Nothing keeps drawing or decoding while the app is not on screen.
+        overlay.removeCallbacks(progressTick)
+    }
+
+    /**
+     * The system asking for memory back. Icons, panoramas and the live page are all reloadable, so
+     * they are the first things to go rather than letting the process be killed in the background.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            apps.clearIcons()
+            overlay.clearCaches()
+            backdrop.clear()
+            Log.i(TAG, "trim memory $level: caches dropped")
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE && !onScreen) {
+            panelContent.trim()
+        }
+    }
+
+    /** True on a debug build, which is where the strict checks and their log lines are wanted. */
+    private fun isDebuggable(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private fun installStrictMode() {
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectCustomSlowCalls()
+                .penaltyLog()
+                .build()
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder()
+                .detectLeakedClosableObjects()
+                .detectActivityLeaks()
+                .detectLeakedRegistrationObjects()
+                .penaltyLog()
+                .build()
+        )
     }
 
     override fun onSensorChanged(event: SensorEvent) {

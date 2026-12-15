@@ -22,6 +22,9 @@ adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 
 failed=0
 bash scripts/capture-windows.sh || failed=1
 bash scripts/capture-scenes.sh || failed=1
+# The stability gate measures start time, frame budget, memory and background behaviour on the same
+# build, and fails the run on a regression against the recorded baseline.
+bash scripts/stability-check.sh || failed=1
 bash scripts/release-check.sh || failed=1
 
 if [ "$failed" -ne 0 ]; then

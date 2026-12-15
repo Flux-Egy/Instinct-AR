@@ -1,6 +1,10 @@
 package ar.instinct.ar
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import ar.instinct.core.BoxBlur
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
@@ -34,6 +38,21 @@ class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
     private var front = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     private var back = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
+    /**
+     * One downscale target, drawn into and reused. Scaling into a fresh bitmap each frame left a
+     * 65 KB bitmap behind every frame the camera fed, which is garbage the collector chases while the
+     * interface draws.
+     */
+    private val small = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    private val smallCanvas = Canvas(small)
+    private val scalePaint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = true
+        isDither = true
+    }
+    private val sourceRect = Rect()
+    private val targetRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+
     fun resetTimings() {
         sampleMs.set(0)
         blurMs.set(0)
@@ -43,10 +62,11 @@ class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
     /** Feed a camera frame or any background bitmap; safe to call from a background thread. */
     fun update(source: Bitmap) {
         if (source.width <= 0 || source.height <= 0) return
+        if (source.isRecycled) return
         val started = android.os.SystemClock.uptimeMillis()
-        val small = Bitmap.createScaledBitmap(source, width, height, true)
+        sourceRect.set(0, 0, source.width, source.height)
+        smallCanvas.drawBitmap(source, sourceRect, targetRect, scalePaint)
         small.getPixels(pixels, 0, width, 0, 0, width, height)
-        if (small !== source) small.recycle()
         sampleMs.addAndGet(android.os.SystemClock.uptimeMillis() - started)
         finish()
     }
@@ -78,6 +98,12 @@ class BackdropBlur(val width: Int = WIDTH, val height: Int = HEIGHT) {
         }
         sampleMs.addAndGet(android.os.SystemClock.uptimeMillis() - started)
         finish()
+    }
+
+    /** Drops the backdrop so a trim-memory request can reclaim it; the next frame fills it again. */
+    @Synchronized
+    fun clear() {
+        bitmap = null
     }
 
     /** Blurs the sampled pixels and publishes them for the next draw. */

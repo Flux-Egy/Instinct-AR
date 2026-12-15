@@ -255,7 +255,37 @@ class PanelContentView(context: Context) : FrameLayout(context) {
         card.visibility = View.GONE
         visibility = View.GONE
         removeCallbacks(metricTick)
-        web?.loadUrl("about:blank")
+        web?.let { view ->
+            view.loadUrl("about:blank")
+            // Drop the back stack too. Opening and closing panels for an hour left one entry per
+            // page behind, and every entry holds the page it came from.
+            view.clearHistory()
+        }
+    }
+
+    /** Stops page script and timers while the app is not on screen. */
+    fun pausePage() {
+        web?.onPause()
+        web?.pauseTimers()
+    }
+
+    /** Lets page script and timers run again when the app comes back. */
+    fun resumePage() {
+        web?.onResume()
+        web?.resumeTimers()
+    }
+
+    /**
+     * Gives the page back on a trim-memory request. The caller only asks when the app is not on
+     * screen, and the url is forgotten so the panel reloads it rather than showing an empty frame.
+     */
+    fun trim() {
+        currentUrl = null
+        web?.let { view ->
+            view.stopLoading()
+            view.loadUrl("about:blank")
+            view.clearHistory()
+        }
     }
 
     fun destroy() {
