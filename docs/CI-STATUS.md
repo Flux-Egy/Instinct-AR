@@ -131,6 +131,8 @@ it is drawn on until it is at least 48 dp across
   in a test so a failed step is about the device rather than about stale coordinates.
 - A drag moves the window or panel it started on, not whichever one happened to be focused, and it
   starts from the scene rather than the drawn scene so a head turn cannot be mistaken for a drag.
+- The taskbar is reserved room: the desktop's floor is the strip's top edge, so no window can be
+  dragged across it, and its slots sit on a layer above every window.
 - The page inside a window is placed from the painted scene, so a head turn moves the page with its
   frame. Placing it from the model left the page on the glass while the frame turned away, and the
   turn capture is what showed it.
@@ -143,6 +145,8 @@ it is drawn on until it is at least 48 dp across
 | A window drags by its title bar | start the drag on the title bar, off its middle | `titlebar-dragged.png`, `logs/touch-titlebar.txt` |
 | The close button closes the window | tap the title bar's close button | `close-after.png`, `logs/window-close.txt` |
 | A page scrolls inside its window, the window does not move | swipe in the middle of the page | `scroll-after.png`, `logs/page-scroll.txt`, `logs/scroll-rect-*.txt` |
+| The taskbar lists every window and brings one forward | tap the first slot, which belongs to the window behind | `taskbar.png`, `taskbar-raised.png`, `logs/taskbar.txt` |
+| The taskbar's numerals read on a 411 dp phone | the same scene on a 1080x1920 frame at density 420 | `taskbar-411dp.png`, `logs/launch-taskbar-phone.txt` |
 | An expanded window stands in the room when the head turns | expand the window, then turn the head ten degrees | `windowturn.png`, `windowturn-turned.png`, `logs/windowturn.txt`, `logs/windowturn-turned.txt` |
 | The older panel path still resizes from its corner | drag the panel's corner bracket | `corner-resized.png`, `logs/touch-corner.txt` |
 

@@ -38,6 +38,7 @@ import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Spec
+import ar.instinct.core.Taskbar
 import ar.instinct.core.ChromeTokens
 import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
@@ -262,6 +263,18 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.post {
                 openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
                 openWindow(WindowKind.WEB, url = "https://example.com")
+            }
+        }
+
+        // Capture aid: three windows, two of them carrying the same title, so the strip has to say
+        // which is which and a slot has to bring the window behind them to the front.
+        if (sceneName == "taskbar") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post {
+                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                openWindow(WindowKind.WEB, url = "https://example.com")
+                openWindow(WindowKind.WEB, appId = "short", url = "https://example.com")
             }
         }
 
@@ -739,11 +752,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         } else {
             rectBeforeExpand[window.id] =
                 floatArrayOf(window.centerX, window.centerY, window.width, window.height)
+            // Centred in the room above the taskbar, not in the whole frame: the strip is reserved
+            // room, and an expanded window that reached under it would cover the way back to itself.
             window.copy(
                 centerX = Spec.REF_W / 2f,
-                centerY = Spec.REF_H / 2f,
+                centerY = Taskbar.strip().top / 2f,
                 width = Spec.REF_W - 32f,
-                height = Spec.REF_H - 220f
+                height = Taskbar.strip().top - 220f
             )
         }
         Log.i(TAG, "window ${window.id} wasExpanded=$wasExpanded ${next.width.toInt()}x${next.height.toInt()}")

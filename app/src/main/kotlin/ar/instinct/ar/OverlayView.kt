@@ -20,6 +20,7 @@ import ar.instinct.core.LauncherPage
 import ar.instinct.core.LauncherState
 import ar.instinct.core.LauncherTile
 import ar.instinct.core.Panel
+import ar.instinct.core.Taskbar
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Scene
@@ -397,7 +398,7 @@ class OverlayView(context: Context) : View(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x
                 downY = y
-                val target = Touch.hit(drawnScene, x, y, minTargetRef)
+                val target = Touch.hit(drawnScene, x, y, minTargetRef, taskbar = Taskbar.strip())
                 pressed = target
                 Log.i(tag, "DOWN ${x.toInt()},${y.toInt()} target=${target?.id ?: "none"} rect=${rectOf()}")
                 if (target != null) {
@@ -536,8 +537,15 @@ class OverlayView(context: Context) : View(context) {
             TouchTarget.Kind.TASKBAR_SLOT -> {
                 val id = Touch.windowIdOf(target.id) ?: return false
                 val window = drawnScene.desktop?.byId(id) ?: return false
-                Log.i(tag, "taskbar restore ${window.id}")
-                onTaskbarRestore?.invoke(window)
+                // A slot for a window that is already up brings it to the front; one for a minimised
+                // window brings it back. Both are the same promise: the slot is the window's way in.
+                if (window.minimized) {
+                    Log.i(tag, "taskbar restore ${window.id}")
+                    onTaskbarRestore?.invoke(window)
+                } else {
+                    Log.i(tag, "taskbar raise ${window.id}")
+                    raiseWindow(window)
+                }
                 return true
             }
             TouchTarget.Kind.PANEL_BODY -> {
@@ -621,7 +629,7 @@ class OverlayView(context: Context) : View(context) {
     fun chromeTargetAt(px: Float, py: Float): TouchTarget? {
         if (width == 0) return null
         val scale = width.toFloat() / Spec.REF_W
-        val target = Touch.hit(drawnScene, px / scale, py / scale, minTargetRef) ?: return null
+        val target = Touch.hit(drawnScene, px / scale, py / scale, minTargetRef, taskbar = Taskbar.strip()) ?: return null
         return if (target.kind in CHROME_KINDS) target else null
     }
 

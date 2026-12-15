@@ -495,6 +495,37 @@ adb logcat -d -s InstinctAR | grep -E "panel content" > logs/content-corner.txt 
 adb logcat -d -b crash > logs/crash-corner.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== the taskbar lists every window and brings one forward =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene taskbar > logs/launch-taskbar.txt 2>&1 || true
+sleep 8
+adb exec-out screencap -p > screenshots/taskbar.png || true
+# Three windows, two of them titled المتصفح, so the strip has to number the second one. The strip is 72
+# tall at the bottom of the frame with 72 pitch slots centred, so the first slot's centre is (216, 988),
+# and that slot belongs to the clip, which is behind the browser.
+adb shell input tap 216 988 || true
+sleep 2
+adb exec-out screencap -p > screenshots/taskbar-raised.png || true
+adb logcat -d -s InstinctTouch | grep -E "target=taskbar|taskbar raise|window raise" > logs/taskbar.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-taskbar.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== the taskbar at a 411 dp phone, where the numerals have to read =="
+# 1080 px at density 420 is 411 dp across, the width the interface was designed against. The strip's
+# numerals are the one thing whose size cannot be judged on the 576 reference frame.
+adb shell wm size 1080x1920 || true
+adb shell wm density 420 || true
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene taskbar > logs/launch-taskbar-phone.txt 2>&1 || true
+sleep 8
+adb exec-out screencap -p > screenshots/taskbar-411dp.png || true
+adb logcat -d -b crash > logs/crash-taskbar-phone.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+adb shell wm size reset || true
+adb shell wm density reset || true
+
 echo "== screenshots =="
 ls -la screenshots
 exit 0

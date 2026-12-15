@@ -347,11 +347,12 @@ class TouchTargetTest {
         val hidden = minimised.minimized().first()
         val withMinimised = scene.copy(desktop = minimised)
         val minRef = Touch.minTargetRef(ciWidthDp)
-        // Nothing draws a taskbar yet, so with no strip there is no slot.
+        // With no strip passed there is no slot: the strip is an argument, not a number invented here.
         assertTrue(Touch.targets(withMinimised, minRef).none { it.kind == TouchTarget.Kind.TASKBAR_SLOT })
-        val strip = Frame2(0f, Spec.REF_H - 60f, Spec.REF_W, Spec.REF_H)
+        val strip = Taskbar.strip()
         val slots = Touch.targets(withMinimised, minRef, strip).filter { it.kind == TouchTarget.Kind.TASKBAR_SLOT }
-        assertEquals(1, slots.size)
+        // One slot per open window, the minimised one included, in stacking order.
+        assertEquals(minimised.windows.size, slots.size)
         assertEquals("taskbar:${hidden.id}", slots.first().id)
         assertEquals(
             "taskbar:${hidden.id}",
@@ -449,6 +450,62 @@ class TouchTargetTest {
     }
 
     @Test
+    fun everyTaskbarSlotSitsInsideTheStripAndNeverOverlapsAWindow() {
+        val scene = Fixtures.desktopTwo
+        val desktop = assertNotNull(scene.desktop)
+        val strip = Taskbar.strip()
+        val slots = Taskbar.slots(desktop)
+        assertEquals(desktop.windows.size, slots.size, "the strip lists every open window")
+        for (slot in slots) {
+            assertTrue(slot.rect.top >= strip.top - 0.01f, "${slot.windowId}: the slot is inside the strip")
+            assertTrue(slot.rect.bottom <= strip.bottom + 0.01f, "${slot.windowId}: the slot is inside the strip")
+            assertTrue(slot.rect.height >= Touch.minTargetRef(ciWidthDp) - 0.01f, "${slot.windowId}: 48 dp tall")
+        }
+        // The strip is reserved room: no window may be placed so that it reaches under the strip.
+        val pushed = desktop.place(desktop.windows.first().id, 288f, Spec.REF_H)
+        for (window in pushed.windows) {
+            assertTrue(window.bottom <= strip.top + 0.01f, "${window.id} stops at the strip's top edge")
+        }
+        // And a window's own body never answers inside the strip, so a slot cannot be swallowed.
+        val targets = Touch.targets(scene, Touch.minTargetRef(ciWidthDp), strip)
+        for (target in targets.filter { it.isWindow }) {
+            assertTrue(target.paintBottom <= strip.top + 0.01f, "${target.id} reaches into the strip")
+        }
+    }
+
+    @Test
+    fun twoWindowsOfTheSameKindAreStillToldApartInTheStrip() {
+        // Two web windows carry the same kind glyph, so the strip numbers every slot in strip order and
+        // the numeral is what tells them apart. Without it the strip lists two identical slots.
+        val first = Fixtures.browserWindow(z = 1)
+        val second = first.copy(id = "win-short", appId = "short", z = 2)
+        val desktop = Desktop(listOf(first, second))
+        val slots = Taskbar.slots(desktop)
+        assertEquals(2, slots.size)
+        assertEquals(listOf(1, 2), slots.map { it.index }, "every slot is numbered in strip order")
+        assertEquals(first.kind, second.kind, "the glyph alone cannot tell these two apart")
+        assertEquals("١", Taskbar.numerals(slots[0].index))
+        assertEquals("٢", Taskbar.numerals(slots[1].index))
+        // The one in front is the one the strip marks as focused.
+        assertTrue(slots[1].focused)
+        assertTrue(!slots[0].focused)
+    }
+
+    @Test
+    fun aSlotIsHitAcrossItsWholePitchWithNoDeadGap() {
+        // A tap between two slots still belongs to the nearer one: a taskbar with dead gaps reads as a
+        // strip that stopped working at the seams.
+        val scene = Fixtures.desktopTwo
+        val minRef = Touch.minTargetRef(ciWidthDp)
+        val strip = Taskbar.strip()
+        val slots = Taskbar.slots(assertNotNull(scene.desktop))
+        val seam = slots[0].rect.right + 1f
+        val target = Touch.hit(scene, seam, strip.centerY, minRef, strip)
+        assertNotNull(target, "a tap on the seam between two slots lands on a slot")
+        assertEquals(TouchTarget.Kind.TASKBAR_SLOT, target!!.kind)
+    }
+
+    @Test
     fun everyWindowTargetIdReadsBackToTheWindowItBelongsTo() {
         // The overlay resolves a tapped target by parsing its id back to a window. A glyph target has
         // one more segment than a drag target, and reading back from the last colon turned
@@ -456,8 +513,9 @@ class TouchTargetTest {
         // logged as hit and then did nothing.
         for (scene in windowScenes) {
             val minRef = Touch.minTargetRef(ciWidthDp)
-            for (target in Touch.targets(scene, minRef)) {
-                if (!target.isWindow) continue
+            // The strip is passed too: a slot stands for a window, and its id has to read back the same way.
+            for (target in Touch.targets(scene, minRef, Taskbar.strip())) {
+                if (!target.isWindow && target.kind != TouchTarget.Kind.TASKBAR_SLOT) continue
                 val id = Touch.windowIdOf(target.id)
                 assertNotNull(id, "${target.id} names no window")
                 assertNotNull(scene.desktop?.byId(id!!), "${target.id} names $id, which is not a window")

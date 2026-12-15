@@ -157,8 +157,13 @@ object Touch {
         if (id.startsWith("panel:")) id.removePrefix("panel:").substringBefore(':') else null
 
     /** The window a window target belongs to, or null for a launcher or panel target. */
-    fun windowIdOf(id: String): String? =
-        if (id.startsWith("window:")) id.removePrefix("window:").substringBefore(':') else null
+    fun windowIdOf(id: String): String? = when {
+        id.startsWith("window:") -> id.removePrefix("window:").substringBefore(':')
+        // A taskbar slot stands for a window too, and its id is the window id and nothing else. Reading
+        // only the window prefix made a tapped slot log as a hit and then do nothing at all.
+        id.startsWith("taskbar:") -> id.removePrefix("taskbar:")
+        else -> null
+    }
 
     /** The glyph a pill target stands for, on a window's pill or on a panel's. */
     fun pillIconOf(id: String): PillIcon? {
@@ -483,22 +488,20 @@ object Touch {
             add("window:${window.id}:content", TouchTarget.Kind.WINDOW_CONTENT, chrome.contentRect(window), chrome.contentRect(window), PRIORITY_CONTENT)
             add("window:${window.id}:body", TouchTarget.Kind.WINDOW_BODY, window.frame, window.frame, PRIORITY_BODY)
         }
-        val minimised = desktop.minimized()
-        if (taskbar != null && minimised.isNotEmpty()) {
+        if (taskbar != null && desktop.windows.isNotEmpty()) {
             // The taskbar is drawn over the desktop, so its slots sit above every window rather than
             // on the first window's layer, where a window would swallow their taps.
             val topLayer = (desktop.windows.maxOfOrNull { it.z } ?: 0) + 1
-            // One slot per minimised window, tiled from the leading edge of the strip. A taskbar is the
-            // one thing the theme does not describe yet, so the strip is an argument, not a number
-            // invented here.
-            minimised.forEachIndexed { index, window ->
-                val slotW = max(minRef, taskbar.height)
-                val left = taskbar.left + index * slotW
+            // One slot per open window, laid out by [Taskbar] so the box a finger lands on is the box
+            // that was drawn. The hit box is the whole pitch, so two neighbouring slots leave no dead
+            // gap between them for a tap to fall through.
+            for (slot in Taskbar.slots(desktop)) {
                 out.add(
                     box(
-                        "taskbar:${window.id}", TouchTarget.Kind.TASKBAR_SLOT,
-                        left + slotW / 2f, taskbar.centerY, slotW / 2f, taskbar.height / 2f,
-                        minRef, PRIORITY_CONTROL, segment = true, layer = topLayer
+                        "taskbar:${slot.windowId}", TouchTarget.Kind.TASKBAR_SLOT,
+                        slot.rect.centerX, slot.rect.centerY, slot.rect.width / 2f, slot.rect.height / 2f,
+                        minRef, PRIORITY_CONTROL, layer = topLayer,
+                        hitHalfW = slot.pitch / 2f, hitHalfH = ChromeTokens.TASKBAR_H / 2f
                     )
                 )
             }
