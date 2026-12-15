@@ -17,12 +17,16 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v3
-      - name: Unit tests, layout previews and debug APK
-        run: ./gradlew :core:test :preview:run :app:assembleDebug --console=plain
+      - name: Unit tests, layout previews, debug and stable APKs
+        run: ./gradlew :core:test :preview:run :app:assembleDebug :app:assembleRelease --console=plain
       - uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/*.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,6 +51,10 @@ jobs:
         with:
           name: app-debug-apk
           path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-release-apk
+          path: release
       - name: Enable KVM group perms
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -61,7 +69,11 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash scripts/capture-scenes.sh
+          # The scene run exercises the debug build; the release check then installs the signed
+          # stable build and launches it once, so the APK handed to the user has been run.
+          script: |
+            bash scripts/capture-scenes.sh
+            bash scripts/release-check.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -15,9 +15,22 @@ android {
         versionName = "0.1.0"
     }
 
+    // A side-load key, kept in the repository on purpose: every later build has to carry the same
+    // signature or the user cannot install an update over the build he already has. It signs
+    // nothing else and is not a Play key. See signing/README.md.
+    signingConfigs {
+        create("release") {
+            storeFile = file("../signing/instinct-ar-release.jks")
+            storePassword = "instinct-ar-sideload"
+            keyAlias = "instinct-ar"
+            keyPassword = "instinct-ar-sideload"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
