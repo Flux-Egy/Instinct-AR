@@ -41,13 +41,14 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   cannot make a two-finger gesture, and two separate taps arrive too far apart to count as a double
   tap. Zoom on a real phone is UNKNOWN until someone tries it. What is proven is scrolling.
 - An app inside a window is refused by the platform, not by this app. Android does not let an
-  ordinary app start another app's activity on a virtual display: the launch comes back as
-  `Permission Denial: starting Intent ... with launchDisplayId=N`, which is the rule the AOSP change
-  "Further restrict activity launch on virtual displays" introduced. The panel is built and stays
-  reachable as the capture scene `apppanel`, and when the launch is refused it says
-  `التطبيق لا يظهر داخل اللوحة` with a control that opens the app on the full screen. It is
-  deliberately not offered anywhere in the interface, because a control that can only fail is worse
-  than no control.
+  ordinary app start another app's activity on a virtual display: the launch came back as
+  `Permission Denial: starting Intent ... with launchDisplayId=2`, which is the rule the AOSP change
+  "Further restrict activity launch on virtual displays" introduced. That was measured with a panel
+  that did exactly this (runs 49517401455 and 49521864735, capture `app-panel.png` showing the Arabic
+  `التطبيق لا يظهر داخل اللوحة` with `افتحه على الشاشة`), and that code is not kept: a control whose
+  only possible outcome is a refusal, followed by a second tap to open the app anyway, costs the user
+  two taps to reach what one tap already does. If a future platform or a system-signed build allows
+  the launch, the window model already has a place for it (`WindowKind.APP`).
 - A clip and a page stop when the interface leaves the screen and are picked up again when it comes
   back, so a phone in a pocket is not playing audio nobody can see.
 
