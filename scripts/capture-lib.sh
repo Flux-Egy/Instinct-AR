@@ -19,6 +19,7 @@ tap() {
   # running and nothing on top of it, produces no touch line at all. One re-issue is allowed and it is
   # written down; if the second press is lost too, the step fails.
   if ! confirm_input "$1" "$2" "tap"; then
+    relaunch_if_dead || true
     echo "re-issuing the tap at $1,$2 once: the first press left no touch line" >&2
     adb shell input tap "$1" "$2" || { echo "adb refused the second tap at $1,$2" >&2; exit 1; }
     confirm_input "$1" "$2" "tap (second attempt)" || exit 1
@@ -86,6 +87,32 @@ note_miss() { # what x y
   } >> logs/touch-misses.txt 2>&1 || true
 }
 
+# Is the app process up? A press that reaches nothing is one of three things: a lost input, a press the
+# app never had focus for, or an app that is not running at all. Only the last one has an empty pid.
+app_alive() {
+  [ -n "$(adb shell pidof ar.instinct.ar 2>/dev/null | tr -d '\r')" ]
+}
+
+# A script that knows how to launch its scene sets LAST_SCENE and defines launch(). If the process is
+# gone when a press is due, the scene is launched once more and the relaunch is written down: a capture
+# cannot say anything about a step whose app is not running, and on this emulator the renderer drops a
+# colour buffer now and then and takes the process with it.
+relaunch_if_dead() {
+  app_alive && return 0
+  local scene="${LAST_SCENE:-}"
+  if [ -z "$scene" ] || ! declare -F launch >/dev/null; then
+    echo "the app process is gone and this script has no scene to launch again" >&2
+    return 1
+  fi
+  {
+    echo "== the app process was gone before a press; relaunching scene '$scene' once"
+    adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus" | head -1 || true
+  } >> logs/app-relaunches.txt 2>&1 || true
+  echo "the app process was gone; relaunching scene '$scene' once" >&2
+  launch "$scene"
+  app_alive
+}
+
 # tapxy <x,y> -- coordinates read back out of the app's own log, never typed from a comment.
 tapxy() {
   case "${1:-}" in
@@ -105,6 +132,7 @@ swipe() {
   # emulator loses one now and then with the app in front and nothing over it, and the second press
   # lands. If the second is lost too, the step fails.
   if ! confirm_input "$1" "$2" "swipe"; then
+    relaunch_if_dead || true
     echo "re-issuing the swipe from $1,$2 once: the first gesture left no touch line" >&2
     adb shell input swipe "$1" "$2" "$3" "$4" "${5:-400}" || { echo "adb refused the second swipe from $1,$2" >&2; exit 1; }
     confirm_input "$1" "$2" "swipe (second attempt)" || exit 1
@@ -138,6 +166,7 @@ tap_free() {
   case "${2:-}" in '' | *[!0-9]*) echo "tap_free needs two whole numbers" >&2; exit 1 ;; esac
   adb shell input tap "$1" "$2" || { echo "adb refused the tap at $1,$2" >&2; exit 1; }
   wait_down "$1" "$2" && return 0
+  relaunch_if_dead || true
   echo "re-issuing the tap at $1,$2 once: the first press left no touch line" >&2
   adb shell input tap "$1" "$2" || { echo "adb refused the second tap at $1,$2" >&2; exit 1; }
   wait_down "$1" "$2" && return 0

@@ -9,6 +9,9 @@ source "$(dirname "$0")/capture-lib.sh"
 mkdir -p screenshots logs
 
 launch() {
+  # Recorded so a press that finds the app gone can launch this scene again, and so the relaunch says
+  # which scene it was.
+  LAST_SCENE="$1"
   adb logcat -c || true
   adb shell settings put secure immersive_mode_confirmations confirmed >/dev/null 2>&1 || true
   adb shell am force-stop ar.instinct.ar
