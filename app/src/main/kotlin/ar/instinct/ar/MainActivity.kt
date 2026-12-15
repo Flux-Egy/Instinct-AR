@@ -138,7 +138,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
             this.onEnvironmentSelected = { id ->
-                this.environment = id
+                // The room slot means the live camera, not a panorama.
+                this.environment = if (id == "room") null else id
                 this.scene = this.scene.copy(envMenu = false)
             }
         }

@@ -123,7 +123,11 @@ object Environments {
         EnvOption("room", "الغرفة", EnvGlyph.FRAME),
         EnvOption("lounge", "صالة فخمة", EnvGlyph.PHOTO),
         EnvOption("stars", "ليلة النجوم", EnvGlyph.PHOTO),
-        EnvOption("lake", "بحيرة", EnvGlyph.PHOTO)
+        EnvOption("lake", "بحيرة", EnvGlyph.PHOTO),
+        EnvOption("night-forest", "غابة الليل", EnvGlyph.PHOTO),
+        EnvOption("desert", "صحراء", EnvGlyph.PHOTO),
+        EnvOption("snow", "ثلج", EnvGlyph.PHOTO),
+        EnvOption("day-forest", "غابة النهار", EnvGlyph.PHOTO)
     )
 
     fun indexOf(id: String): Int = options.indexOfFirst { it.id == id }.coerceAtLeast(0)
