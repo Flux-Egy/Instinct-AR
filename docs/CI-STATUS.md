@@ -87,5 +87,37 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 | Panel pill: play or pause | tap glyph 1 | `videopanel-paused.png`, `logs/video-actions.txt` |
 | Panel pill: close | tap the red X | `videopanel-closed.png` |
 
+## Update: touch, for a phone held in the hand
+
+The interface was drawn for gaze and hand tracking, so its controls were thinner than a fingertip: an
+action pill is 30 reference pixels tall, which is 21 dp on a 411 dp phone. Nothing painted changed.
+Every control now gets a hit box grown around the pixels it is drawn on until it is at least 48 dp
+across, and the box that wins a touch is the highest-priority one, then the one nearest the finger
+(`core/src/main/kotlin/ar/instinct/core/Touch.kt`, held by `TouchTargetTest`).
+
+- The touch layer is one map of targets built from the scene, so the overlay, the activity and the
+  unit tests all agree on where a control is. `TouchTargetTest` checks that every control is 48 dp
+  tall and wide (segments of a pill keep their own cell but get the full band), that no two controls
+  of equal rank overlap, that the glyph nearest the finger wins inside a pill, and that the drawn-only
+  top-pill glyph has no invisible box that could steal a neighbouring tap.
+- A press is acknowledged on touch down: the control under the finger is washed white and the phone
+  gives a short tick. A finger that travels more than 24 px stops being a press, so a scroll never
+  fires a button.
+- The grip and the corner bracket were mostly underneath the page, which swallowed them. The activity
+  now hands a touch that lands on panel chrome straight to the overlay before any content view can
+  take it, so a panel drags and resizes from the whole 48 dp band instead of the few pixels the page
+  did not cover.
+- A drag moves the panel it started on. It used to grab whichever panel happened to be focused.
+- The grip lights up while it is held. A scrub of the media bar no longer counts as a geometry change,
+  so dragging the bar cannot save the panel's rectangle as if it had been moved.
+
+| Path | How it is exercised | Evidence in the artifact |
+| --- | --- | --- |
+| A press is shown before the finger lifts | hold the palm button down, capture while held | `press-feedback.png`, `logs/press-feedback.txt` |
+| A control answers at the edge of its 48 dp box | tap 23 px under the فتح لوحة pill's centre | `target-open-panel-edge.png`, `logs/target-pill-edge.txt` |
+| A panel drags from its whole grip band | start the drag 23 px under the painted grip | `grip-dragged.png`, `logs/touch-grip.txt` |
+| A panel resizes from a corner grip under the page | start the drag inside the page's rectangle | `corner-resized.png`, `logs/touch-corner.txt` |
+| A page scrolls inside its panel, the panel does not move | swipe in the middle of the page | `scroll-after.png`, `logs/page-scroll.txt`, `logs/scroll-rect-*.txt` |
+
 Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
 passthrough on a real phone. See `docs/LIMITS.md`.

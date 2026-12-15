@@ -66,6 +66,11 @@ class PanelContentView(context: Context) : FrameLayout(context) {
                     Log.i(TAG, "page error ${error.errorCode} ${request.url}")
                 }
             }
+            // A page that scrolls under the finger must say so in the log, so CI can prove the swipe
+            // reached the page and not the panel behind it.
+            created.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                if (scrollY != oldScrollY) Log.i(TAG, "page scroll y=$scrollY")
+            }
             created.setBackgroundColor(Color.WHITE)
             created.layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
