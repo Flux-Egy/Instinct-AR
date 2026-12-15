@@ -54,6 +54,24 @@ than hidden, and no UI text, commit message or report may claim otherwise.
 - The خروج action pill leaves the interface. The رتّب قدامي pill opens the app picker and the
   فتح لوحة pill opens a panel; all three act.
 
+## Touch
+
+- Every control is at least 48 dp to a finger, but not everything painted is 48 dp: the action pills
+  are 21 dp tall on a 411 dp phone and the panel control pill is 26 dp. The extra room is invisible
+  margin around the control, so the interface can be hit without looking exactly at it. What is
+  painted is still the reference's size.
+- A segmented pill (the launcher's top pill, a panel's control pill) cannot give every glyph a 48 dp
+  square: the glyphs are 30 to 59 px apart. The band around the pill is 48 dp tall and its width is
+  split between the glyphs, so the nearest glyph to the finger wins and there is no dead strip
+  between two of them.
+- The launcher's left top-pill glyph has no hit box at all, because it has no job (see above). A tap
+  there does nothing rather than opening the environment menu by accident.
+- On a web panel the bottom 24 dp of the page and the bottom-right 24 dp corner belong to the panel,
+  not the page: that is where the grip and the corner bracket are. A page's own controls in those
+  strips cannot be tapped. The middle of the page scrolls normally and never moves the panel.
+- A video panel's grip and its scrubber each own a band: the grip above the panel's bottom edge, the
+  scrubber below it. They do not overlap, so neither one can be hit when the other was meant.
+
 ## Dead ends that were closed
 
 - The environment menu used to be a dead end: the only way out was to pick an environment. A tap
@@ -63,3 +81,5 @@ than hidden, and no UI text, commit message or report may claim otherwise.
   now seeks the clip.
 - Back used to leave the whole app while a panel was open. It now closes the panel first, then the
   environment menu, and only then leaves.
+- A catalogue tile with nothing behind it used to swallow the tap. Every tile now either opens
+  something or says, in Arabic, that the app is not on this device.

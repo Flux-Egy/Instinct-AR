@@ -2,6 +2,7 @@ package ar.instinct.ar
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -10,6 +11,7 @@ import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -129,7 +131,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         addedApps = AddedApps(this)
         arrangement = ArrangementStore(this)
 
-        val root = FrameLayout(this)
+        val root = TouchRoot(this)
         previewView = PreviewView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -204,6 +206,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.post { openWebPanel("https://example.com") }
         }
 
+        if (sceneName == "webscroll") {
+            // Capture aid: a page taller than its panel, so CI can prove the page scrolls inside the
+            // panel and the panel itself does not move.
+            overlay.scene = Fixtures.launcher
+            overlay.post { openWebPanel("file:///android_asset/pages/scroll.html") }
+        }
+
         if (sceneName == "videopanel") {
             // Capture aid: a panel playing the clip that ships with the app.
             overlay.scene = Fixtures.launcher
@@ -217,6 +226,39 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    /**
+     * Sends a touch that lands on panel chrome straight to the overlay. The web page sits above the
+     * painter, so it used to take the whole grip strip and a panel could only be dragged from the few
+     * pixels the page did not cover. Everything else goes to the children exactly as before.
+     */
+    private inner class TouchRoot(context: Context) : FrameLayout(context) {
+        private var toOverlay = false
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                toOverlay = this@MainActivity.overlay.chromeTargetAt(event.x, event.y) != null
+            }
+            if (toOverlay) {
+                val handled = this@MainActivity.overlay.dispatchTouchEvent(event)
+                if (event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL
+                ) {
+                    toOverlay = false
+                }
+                return handled
+            }
+            return super.dispatchTouchEvent(event)
+        }
+    }
+
+    /** Catalogue tiles that stand for an app the device may have installed under another name. */
+    private val packageTargets = mapOf(
+        "whatsapp" to listOf("com.whatsapp", "com.whatsapp.w4b"),
+        "gallery" to listOf("com.google.android.apps.photos", "com.android.gallery3d"),
+        "assistant" to listOf("com.google.android.googlequicksearchbox"),
+        "assistant2" to listOf("com.google.android.googlequicksearchbox")
+    )
+
     /** Catalogue tiles that open a real page in a panel. */
     private val webTargets = mapOf(
         "browser" to "https://www.google.com",
@@ -225,13 +267,38 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         "chat" to "https://gemini.google.com"
     )
 
+    /**
+     * Catalogue tiles stand for apps a phone may or may not have. A tile that answered nothing was
+     * indistinguishable from a broken app, so every tile now either opens something or says why not.
+     */
     private fun openForTile(tile: LauncherTile) {
         if (tile.id == "video") {
             openVideoPanel(VIDEO_ASSET)
             return
         }
-        val url = webTargets[tile.id] ?: return
-        openWebPanel(url)
+        val url = webTargets[tile.id]
+        if (url != null) {
+            openWebPanel(url)
+            return
+        }
+        val opened = packageTargets[tile.id].orEmpty().firstOrNull { apps.open(it) }
+        if (opened != null) {
+            Log.i(TAG, "tile ${tile.id} opened $opened")
+            return
+        }
+        Log.i(TAG, "tile ${tile.id} -> no target")
+        showNotice(listOf(tile.label, "غير متاح على هذا الجهاز"))
+    }
+
+    /** A short Arabic line at the top of the frame; the previous hint comes back on its own. */
+    private fun showNotice(lines: List<String>) {
+        val previous = overlay.scene.hud
+        overlay.scene = overlay.scene.copy(hud = HudState(hintLines = lines))
+        overlay.postDelayed({
+            if (overlay.scene.hud?.hintLines == lines) {
+                overlay.scene = overlay.scene.copy(hud = previous)
+            }
+        }, 2500)
     }
 
     /** Opens a real web page inside a floating panel over the room. */
