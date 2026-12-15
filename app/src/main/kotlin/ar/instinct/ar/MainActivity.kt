@@ -277,6 +277,15 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 openWindow(WindowKind.WEB, url = "https://example.com")
                 openWindow(WindowKind.WEB, appId = "short", url = "https://example.com")
                 openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                // Staggered on purpose: opened one after another they land almost on top of each other,
+                // and then the strip's numerals point at slots that look like a single window.
+                overlay.scene.desktop?.let { desktop ->
+                    val placed = desktop
+                        .place("win-clip", 150f, 200f)
+                        .place("win-browser", 330f, 560f)
+                        .place("win-short", 240f, 800f)
+                    overlay.scene = overlay.scene.copy(desktop = placed)
+                }
             }
         }
 
