@@ -37,27 +37,24 @@ for scene in launcher launcher-palm launcher-page2 panels dwell hand web env hud
   adb shell am force-stop ar.instinct.ar
 done
 
-echo "== tap the browser tile and capture the panel it opens =="
+echo "== the action pill opens a window with a real page =="
 adb logcat -c || true
 adb shell am force-stop ar.instinct.ar
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
 sleep 8
-# The browser tile is tapped where the app logged it, not where a comment remembered it. The tiles sit
-# at y 370 and y 470, so the (488, 224) this step used before was empty space: it opened nothing, and
-# the pill tap that followed was doing all the work. One tap now, on the tile, and the step has to
-# show the window it opened.
-# The launcher writes this down from the view that draws it, so its tag is InstinctTouch, not
-# InstinctAR: reading only the activity's tag found nothing and this step failed on its own filter.
+# This step used to tap (488, 224) and call it the browser tile. That point is empty space, and on this
+# build the launcher's tiles are the device's own apps, so there is no browser tile to tap at all.
+# What opens a real page in a window is the third action pill, فتح لوحة, at (420, 570), and the step
+# now says that and requires the window it opens.
 adb logcat -d -s InstinctAR InstinctTouch | grep "launcher tiles" | tail -1 > logs/launcher-tiles.txt
 need_nonempty logs/launcher-tiles.txt "launcher-tiles"
-browser=$(sed -E 's/.*browser:([0-9]+),([0-9]+).*/\1,\2/' logs/launcher-tiles.txt)
-tapxy "$browser"
+tap 420 570
 sleep 2
 shot webpanel-tap-early
 sleep 7
 shot webpanel-tap
 adb logcat -d -s InstinctAR InstinctWeb > logs/webpanel-tap.txt 2>&1 || true
-need logs/webpanel-tap.txt "window open" "the browser tile did not open a window"
+need logs/webpanel-tap.txt "window open" "the action pill did not open a window"
 adb logcat -d -b crash > logs/crash-tap.txt 2>&1 || true
 adb logcat -d > logs/logcat-tap.txt 2>&1 || true
 # Swipe to the next launcher page. The window opened above is closed first, so this swipe starts on

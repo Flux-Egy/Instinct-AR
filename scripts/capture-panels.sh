@@ -68,9 +68,14 @@ fi
 adb reverse tcp:8099 tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
 adb reverse --list >> logs/web-loading-stall.txt 2>&1 || true
 start logs/launch-web-loading.txt --es scene webpanel --es url 'http://127.0.0.1:8099/slow'
-sleep 4
+# Four seconds was not enough on a cold emulator, and a step that reads the log before the app has
+# written it reports "no route held the page" when the route was fine. Wait for the state itself.
+for attempt in $(seq 1 20); do
+  adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
+  grep -q "web state loading" logs/web-loading.txt && break
+  sleep 1
+done
 shot web-loading
-adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
 kill "$STALLER" 2>/dev/null || true
 adb reverse --remove tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
 adb shell am force-stop "$PKG"
@@ -82,9 +87,12 @@ fi
 if [ "$route" = "none" ]; then
   echo "the stall listener did not hold the page; asking a server to answer late" >> logs/web-loading-stall.txt
   start logs/launch-web-loading-slow.txt --es scene webpanel --es url 'https://httpbin.org/delay/10'
-  sleep 4
+  for attempt in $(seq 1 20); do
+    adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
+    grep -q "web state loading" logs/web-loading.txt && break
+    sleep 1
+  done
   shot web-loading
-  adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
   adb shell am force-stop "$PKG"
   if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
      ! grep -q "web state ready" logs/web-loading.txt 2>/dev/null; then
@@ -168,6 +176,26 @@ shot video-error-retry
 adb logcat -d -s InstinctVideo > logs/video-error-retry.txt 2>&1 || true
 echo "pid after the video error state: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
 adb logcat -d -b crash > logs/crash-video-error.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
+echo "== the clip stops when the interface leaves the screen =="
+# docs/LIMITS.md says a clip stops when the interface leaves the screen and is picked up again on the
+# way back. Two CHECK lines below were reading files that no step produced, so that claim was never
+# tested. This is the step: play, go home, come back.
+adb shell am force-stop "$PKG"
+adb logcat -c >/dev/null 2>&1 || true
+adb shell am start -W -n "$PKG/.MainActivity" --es scene videopanel > logs/launch-video-background.txt 2>&1 || true
+sleep 8
+adb logcat -d -s InstinctVideo > logs/video-background-before.txt 2>&1 || true
+need logs/video-background-before.txt "video state ready" "the clip was not playing before the background check"
+adb logcat -c >/dev/null 2>&1 || true
+key 3
+sleep 4
+adb logcat -d -s InstinctVideo > logs/video-background-home.txt 2>&1 || true
+adb shell am start -n "$PKG/.MainActivity" > logs/video-background-return-launch.txt 2>&1 || true
+sleep 5
+adb logcat -d -s InstinctVideo > logs/video-background-return.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-video-background.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
 echo "== what this run actually produced =="
