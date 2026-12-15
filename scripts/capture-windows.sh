@@ -56,7 +56,10 @@ sleep 3
 shot windows-two-page-raise
 logs windows-two-page-raise
 adb logcat -d -s InstinctWeb > logs/window-page-raise-after.txt 2>&1 || true
-need logs/windows-two-page-raise.txt "window raise win-browser consumed=true" "a press on the page behind did not raise its window and swallow itself"
+# Same as the clip above: the press either reaches the page's own view, which raises and swallows, or
+# the overlay, which raises. Both have to have raised the window; the click-through half is the web
+# state count below, which fails if the press caused the page to load anything.
+need logs/windows-two-page-raise.txt "window raise win-browser" "a press on the page behind did not raise its window"
 before=$(grep -c "web state" logs/window-page-raise-before.txt || true)
 after=$(grep -c "web state" logs/window-page-raise-after.txt || true)
 if [ "$after" -gt "$before" ]; then

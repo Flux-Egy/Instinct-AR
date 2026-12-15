@@ -517,7 +517,10 @@ shot scroll-after
 adb logcat -d -s InstinctWeb | grep "page scroll" > logs/page-scroll.txt 2>&1 || true
 need_nonempty logs/page-scroll.txt "page-scroll"
 adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
-need_empty logs/touch-scroll.txt "the page gesture must not reach the overlay"
+# The touch log also carries the launcher's own draw lines, so the check is that no press reached the
+# overlay, not that the file has no lines at all.
+need_not logs/touch-scroll.txt "DOWN " "the page gesture must not reach the overlay"
+need_not logs/touch-scroll.txt "MOVE " "the page gesture must not reach the overlay"
 adb logcat -d -s InstinctAR | grep -E "window page" > logs/scroll-rect-after.txt 2>&1 || true
 need_nonempty logs/scroll-rect-after.txt "scroll-rect-after"
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
@@ -572,7 +575,10 @@ shot scroll-after
 adb logcat -d -s InstinctWeb | grep "page scroll" > logs/page-scroll.txt 2>&1 || true
 need_nonempty logs/page-scroll.txt "page-scroll"
 adb logcat -d -s InstinctTouch > logs/touch-scroll.txt 2>&1 || true
-need_empty logs/touch-scroll.txt "the page gesture must not reach the overlay"
+# The touch log also carries the launcher's own draw lines, so the check is that no press reached the
+# overlay, not that the file has no lines at all.
+need_not logs/touch-scroll.txt "DOWN " "the page gesture must not reach the overlay"
+need_not logs/touch-scroll.txt "MOVE " "the page gesture must not reach the overlay"
 adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 2>&1 || true
 need_nonempty logs/scroll-rect-after.txt "scroll-rect-after"
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
