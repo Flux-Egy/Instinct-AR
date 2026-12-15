@@ -33,21 +33,51 @@ check() { # check <label> <pattern> <file>
 
 echo "== web panel: the page is loading =="
 # Three attempts have taught what this needs. An unroutable address fails at once on the emulator, so
-# the panel lands in its error state. adb reverse never gave the app a listener. And a throttled link
-# is not enough on its own when the page was already loaded earlier in the run: the WebView paints it
-# from cache in three seconds. So the link is capped to a GSM profile and the page is a URL this run
-# has not opened before, and the capture is taken while the log still has no "ready" line.
-adb emu network delay gprs > logs/web-loading-network.txt 2>&1 || true
-adb emu network speed gsm >> logs/web-loading-network.txt 2>&1 || true
-adb emu network status >> logs/web-loading-network.txt 2>&1 || true
-start logs/launch-web-loading.txt --es scene webpanel --es url 'https://en.wikipedia.org/wiki/History_of_operating_systems?slow=1'
-sleep 3
+# the panel lands in its error state. Capping the emulator's link to a GSM profile reports success
+# and changes nothing the page can feel: a full article still painted in under two seconds. What is
+# left is a server that accepts the connection and never answers, reached through adb reverse, so
+# the app makes an ordinary http request that never finishes.
+cat > /tmp/stall.py <<'STALL'
+import socket
+server = socket.socket()
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+server.bind(("127.0.0.1", 8099))
+server.listen(8)
+held = []
+while True:
+    conn, _ = server.accept()
+    held.append(conn)
+STALL
+python3 /tmp/stall.py > logs/web-loading-stall.txt 2>&1 &
+STALLER=$!
+sleep 1
+if kill -0 "$STALLER" 2>/dev/null; then
+  echo "staller alive pid $STALLER" >> logs/web-loading-stall.txt
+else
+  echo "staller died" >> logs/web-loading-stall.txt
+fi
+adb reverse tcp:8099 tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
+adb reverse --list >> logs/web-loading-stall.txt 2>&1 || true
+start logs/launch-web-loading.txt --es scene webpanel --es url 'http://127.0.0.1:8099/slow'
+sleep 4
 adb exec-out screencap -p > screenshots/web-loading.png || true
 adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
-adb emu network delay none >> logs/web-loading-network.txt 2>&1 || true
-adb emu network speed full >> logs/web-loading-network.txt 2>&1 || true
-adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
+kill "$STALLER" 2>/dev/null || true
+adb reverse --remove tcp:8099 >> logs/web-loading-stall.txt 2>&1 || true
 adb shell am force-stop "$PKG"
+
+# If the listener route did not hold the page open, a server that answers late is the second way:
+# it delays the response itself, so nothing about the emulator's network can change the outcome.
+if ! grep -q "web state loading" logs/web-loading.txt 2>/dev/null ||
+   grep -q "web state ready" logs/web-loading.txt 2>/dev/null; then
+  echo "stall route did not hold, trying a server that answers late" >> logs/web-loading-stall.txt
+  start logs/launch-web-loading-slow.txt --es scene webpanel --es url 'https://httpbin.org/delay/10'
+  sleep 4
+  adb exec-out screencap -p > screenshots/web-loading.png || true
+  adb logcat -d -s InstinctWeb > logs/web-loading.txt 2>&1 || true
+  adb shell am force-stop "$PKG"
+fi
+adb logcat -d -b crash > logs/crash-web-loading.txt 2>&1 || true
 
 echo "== web panel: the page cannot be reached, then retry =="
 # Port 9 refuses the connection immediately, which is the error path rather than a slow one.
