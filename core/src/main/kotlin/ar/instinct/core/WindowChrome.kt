@@ -78,12 +78,12 @@ object ChromeTokens {
      * The size a slot's numeral is set at, and the one label in the interface larger than any label the
      * theme holds.
      *
-     * Measured on a 411 dp frame, as ink: the theme's largest label gave 6.1 dp, where ١ is a bare
-     * stroke rather than a number, and 20 reference px gave 8.4 dp. An Arabic-Indic digit's ink is
-     * about 0.47 of its size, so 10 dp of ink needs 24 reference px. It only ever sets a single digit,
-     * so it needs no room for a word.
+     * Measured on a 411 dp frame, as ink, against ١, which is the shortest of the numerals: the theme's
+     * largest label gave 6.1 dp, where ١ is a bare stroke rather than a number; 20 reference px gave
+     * 8.4 dp; 24 gave 9.5. A digit's ink is about 0.55 of its size, so 28 reference px is what clears
+     * 10 dp with room to spare. It only ever sets a single digit, so it needs no room for a word.
      */
-    const val TASKBAR_LABEL = 24f
+    const val TASKBAR_LABEL = 28f
 }
 
 /**
