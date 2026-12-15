@@ -19,17 +19,35 @@ import ar.instinct.core.TextAlign
  * desktop preview run the same ScenePainter code. It also owns the two device-only drawing jobs:
  * real app icons and the blurred backdrop behind frosted glass.
  */
-class AndroidCanvas(
-    private val canvas: Canvas,
-    private val assets: android.content.res.AssetManager? = null,
-    private val apps: AppRepository? = null,
-    private val backdrop: BackdropBlur? = null
-) : Canvas2D {
+class AndroidCanvas : Canvas2D {
+
+    /**
+     * The target canvas is attached per frame instead of being held in a constructor. This object
+     * outlives a frame: it owns the decoded panoramas and the scratch paint, and building it fresh
+     * for every draw meant the panorama cache was always empty, so a 360 JPEG was decoded from
+     * assets on every single frame.
+     */
+    private lateinit var canvas: Canvas
+
+    var assets: android.content.res.AssetManager? = null
+    var apps: AppRepository? = null
+    var backdrop: BackdropBlur? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val path = Path()
     private val stack = ArrayDeque<Int>()
+
+    /** Points this painter at the canvas of the frame about to be drawn. */
+    fun attach(target: Canvas) {
+        canvas = target
+        stack.clear()
+    }
+
+    /** Drops decoded panoramas so a trim-memory request can take them back. */
+    fun clearCaches() {
+        cache.clear()
+    }
 
     override fun save() {
         stack.addLast(canvas.save())

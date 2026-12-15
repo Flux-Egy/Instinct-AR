@@ -17,7 +17,20 @@ class AppRepository(private val context: Context) {
 
     data class Entry(val packageName: String, val label: String)
 
-    private val iconCache = HashMap<String, Bitmap?>()
+    /**
+     * Icons are read while the interface draws and warmed ahead of it on another thread, so this map
+     * has to survive two threads at once. A plain HashMap under that traffic can corrupt itself, and
+     * the failure looks like a hang inside the draw, not like a crash in the icon code.
+     */
+    private val iconCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+    private val withoutIcon = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    )
+
+    /** One background thread for warming icons, so warming cannot pile up threads. */
+    private val iconLoader = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "icon-loader").apply { isDaemon = true }
+    }
 
     fun launchableApps(): List<Entry> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -60,7 +73,8 @@ class AppRepository(private val context: Context) {
     }
 
     fun icon(packageName: String): Bitmap? {
-        if (iconCache.containsKey(packageName)) return iconCache[packageName]
+        iconCache[packageName]?.let { return it }
+        if (withoutIcon.contains(packageName)) return null
         val manager = context.packageManager
         val drawable: Drawable? = try {
             manager.getApplicationIcon(packageName)
@@ -68,8 +82,27 @@ class AppRepository(private val context: Context) {
             null
         }
         val bitmap = drawable?.let { toBitmap(it) }
-        iconCache[packageName] = bitmap
+        if (bitmap == null) withoutIcon.add(packageName) else iconCache[packageName] = bitmap
         return bitmap
+    }
+
+    /**
+     * Loads icons ahead of the draw that needs them. Reading an app's icon through PackageManager is
+     * disk work on the first call, and doing it inside a frame is a dropped frame the user sees as a
+     * stutter when the launcher appears.
+     */
+    fun warmIcons(packages: List<String>) {
+        if (packages.isEmpty()) return
+        iconLoader.execute { packages.forEach { icon(it) } }
+    }
+
+    /** Gives the icons back on a trim-memory request; the next draw loads the visible ones again. */
+    fun clearIcons() {
+        iconCache.clear()
+    }
+
+    fun shutdown() {
+        iconLoader.shutdownNow()
     }
 
     fun open(packageName: String): Boolean {

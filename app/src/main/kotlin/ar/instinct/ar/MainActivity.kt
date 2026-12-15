@@ -9,7 +9,9 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.os.StrictMode
 import android.util.Log
+import android.util.Size
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -20,6 +22,8 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -59,6 +63,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var expandedFrom: Panel? = null
     private val backdrop = BackdropBlur()
 
+    // Reused by every camera frame: one bitmap and one int array for the life of the activity.
+    // Turning a frame into a fresh bitmap thirty times a second was the largest source of garbage in
+    // the process, and garbage is what a dropped frame is made of.
+    private var frameBitmap: android.graphics.Bitmap? = null
+    private var framePixels: IntArray? = null
+    private var frameRows: ByteArray? = null
+
+    /**
+     * Camera frames are turned into a backdrop here, not on the main thread. The main thread was
+     * doing that work thirty times a second, between the frames it had to draw.
+     */
+    private val analysisExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "backdrop").apply { isDaemon = true }
+    }
+
+    // Reused by every sensor event, which arrives fifty times a second.
+    private val rotationMatrix = FloatArray(9)
+    private val orientationAngles = FloatArray(3)
+
+    /** Whether the activity is on screen, which decides what may be thrown away under memory pressure. */
+    private var onScreen = false
+
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             startCamera()
@@ -69,6 +95,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Debug builds report main-thread disk work and leaked registrations to logcat, and CI reads
+        // those lines and fails the run. A slow call on the main thread is what an ANR is made of, so
+        // it is cheaper to catch here than after the user reports a freeze.
+        if (isDebuggable()) installStrictMode()
         super.onCreate(savedInstanceState)
         installCrashCapture()
         try {
@@ -145,6 +175,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.apps = this@MainActivity.apps
             this.backdrop = this@MainActivity.backdrop
             this.userTiles = this@MainActivity.apps.launcherTiles(addedApps.packages())
+            // Read the icons the first frame needs before that frame runs, on another thread.
+            this@MainActivity.apps.warmIcons(
+                this.userTiles.mapNotNull { it.packageName }.take(OverlayView.TILES_PER_PAGE)
+            )
             this.onArrangeRequested = { showAppPicker() }
             this.onTileSelected = { tile -> openForTile(tile) }
             this.onOpenPanel = { openWebPanel("https://www.google.com") }
@@ -396,10 +430,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 .show()
             return
         }
-        // Icons for a hundred apps take a moment; warm the cache off the main thread first.
-        Thread {
-            installed.forEach { apps.icon(it.packageName) }
-        }.start()
+        // Icons for a hundred apps take a moment; warm them on the repository's one background
+        // thread. A raw thread per open piled up a thread each time the picker was opened.
+        apps.warmIcons(installed.map { it.packageName })
 
         Log.i(TAG, "picker items ${installed.size}")
         val pinned = addedApps.packages().toMutableList()
@@ -470,8 +503,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 val analysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    // The backdrop is blurred into a 96x170 bitmap, so a full-resolution frame is
+                    // thrown away the moment it arrives. Asking for a small frame costs the camera
+                    // almost nothing and saves copying and allocating several megabytes per frame.
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(320, 568),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                                )
+                            )
+                            .build()
+                    )
                     .build()
-                analysis.setAnalyzer(ContextCompat.getMainExecutor(this)) { image ->
+                analysis.setAnalyzer(analysisExecutor) { image ->
                     feedBackdrop(image)
                 }
                 provider.unbindAll()
@@ -499,12 +545,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         Log.i(TAG, "camera notice shown")
     }
 
-    /** Downscale the frame and hand it to the blur, then recycle it. Runs off the render path. */
+    /** Downscale the frame and hand it to the blur. Runs off the render path. */
     private fun feedBackdrop(image: ImageProxy) {
         try {
-            val bitmap = image.toBitmap()
+            val bitmap = frameToBitmap(image) ?: return
             backdrop.update(bitmap)
-            overlay.invalidate()
+            // From this thread: postInvalidate is the thread-safe way to ask for a redraw.
+            overlay.postInvalidate()
         } catch (error: Exception) {
             Log.w(TAG, "backdrop frame skipped: ${error.message}")
         } finally {
@@ -512,30 +559,131 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
     }
 
+    /**
+     * Copies the camera frame into one bitmap that is reused for every frame. `ImageProxy.toBitmap()`
+     * allocates a new bitmap per frame; at thirty frames a second that is tens of megabytes a minute
+     * handed to the collector, which is what makes a steady camera feed stutter.
+     */
+    private fun frameToBitmap(image: ImageProxy): android.graphics.Bitmap? {
+        val width = image.width
+        val height = image.height
+        if (width <= 0 || height <= 0) return null
+        var target = frameBitmap
+        if (target == null || target.width != width || target.height != height) {
+            target = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+            frameBitmap = target
+            framePixels = IntArray(width * height)
+            frameRows = ByteArray(width * 4)
+        }
+        val pixels = framePixels ?: IntArray(width * height).also { framePixels = it }
+        val rows = frameRows ?: ByteArray(width * 4).also { frameRows = it }
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val rowStride = plane.rowStride
+        val rowBytes = width * 4
+        if (rowBytes > rows.size) return null
+        buffer.rewind()
+        for (y in 0 until height) {
+            val start = y * rowStride
+            if (start + rowBytes > buffer.limit()) break
+            buffer.position(start)
+            buffer.get(rows, 0, rowBytes)
+            var source = 0
+            var destination = y * width
+            while (source + 3 < rowBytes) {
+                val red = rows[source].toInt() and 0xFF
+                val green = rows[source + 1].toInt() and 0xFF
+                val blue = rows[source + 2].toInt() and 0xFF
+                val alpha = rows[source + 3].toInt() and 0xFF
+                pixels[destination++] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                source += 4
+            }
+        }
+        target.setPixels(pixels, 0, width, 0, 0, width, height)
+        return target
+    }
+
     override fun onResume() {
         super.onResume()
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        onScreen = true
+        // The clip and the page resume where they were, and only if they were running.
+        videoContent.resumeAfterBackground()
+        panelContent.resumePage()
+        // A page dropped under memory pressure comes back rather than leaving an empty panel.
+        overlay.scene.panels.firstOrNull { it.contentUrl != null }?.let { panel ->
+            panel.contentUrl?.let { panelContent.show(it) }
+        }
+        if (overlay.scene.panels.any { it.kind == PanelKind.VIDEO }) {
+            overlay.removeCallbacks(progressTick)
+            overlay.post(progressTick)
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        onScreen = false
         sensorManager?.unregisterListener(this)
+        // Nothing keeps drawing, decoding or playing while the app is not on screen: a clip that
+        // runs in the background holds the audio focus and keeps the phone warm for nothing.
+        videoContent.pauseForBackground()
+        panelContent.pausePage()
+        overlay.removeCallbacks(progressTick)
+    }
+
+    /**
+     * The system asking for memory back. Icons, panoramas and the live page are all reloadable, so
+     * they are the first things to go rather than letting the process be killed in the background.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            apps.clearIcons()
+            overlay.clearCaches()
+            backdrop.clear()
+            Log.i(TAG, "trim memory $level: caches dropped")
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE && !onScreen) {
+            panelContent.trim()
+        }
+    }
+
+    /** True on a debug build, which is where the strict checks and their log lines are wanted. */
+    private fun isDebuggable(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    private fun installStrictMode() {
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectCustomSlowCalls()
+                .penaltyLog()
+                .build()
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder()
+                .detectLeakedClosableObjects()
+                .detectActivityLeaks()
+                .detectLeakedRegistrationObjects()
+                .penaltyLog()
+                .build()
+        )
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        val rotation = FloatArray(9)
-        SensorManager.getRotationMatrixFromVector(rotation, event.values)
-        val orientation = FloatArray(3)
-        SensorManager.getOrientation(rotation, orientation)
-        val azimuth = Math.toDegrees(orientation[0].toDouble()).toFloat()
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+        SensorManager.getOrientation(rotationMatrix, orientationAngles)
+        val azimuth = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
         val base = baseAzimuth ?: azimuth.also { baseAzimuth = it }
         var delta = azimuth - base
         while (delta > 180f) delta -= 360f
         while (delta < -180f) delta += 360f
-        overlay.setYaw(delta)
-        syncPanelContent()
+        // Only a real change moves the panel content; the sensor reports fifty times a second even
+        // when the phone is still, and re-placing content on every report is work nobody sees.
+        if (overlay.setYaw(delta)) syncPanelContent()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -565,6 +713,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         videoContent.release()
         videoContent.destroy()
         panelContent.destroy()
+        apps.shutdown()
+        analysisExecutor.shutdownNow()
+        backdrop.clear()
+        overlay.clearCaches()
         super.onDestroy()
     }
 

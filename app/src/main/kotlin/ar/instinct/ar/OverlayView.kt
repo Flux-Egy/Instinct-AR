@@ -32,8 +32,23 @@ class OverlayView(context: Context) : View(context) {
     private val tag = "InstinctTouch"
     private val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    /**
+     * One painter adapter for the life of the view. It holds the decoded environment panoramas and a
+     * scratch paint; a new one per frame decoded a panorama per frame and allocated a paint, a path
+     * and two rects on every draw.
+     */
+    private val androidCanvas = AndroidCanvas().apply { assets = context.assets }
+
     var apps: AppRepository? = null
+        set(value) {
+            field = value
+            androidCanvas.apps = value
+        }
     var backdrop: BackdropBlur? = null
+        set(value) {
+            field = value
+            androidCanvas.backdrop = value
+        }
 
     /** The user's own apps, added from the picker; empty means the built-in catalogue. */
     var userTiles: List<LauncherTile> = emptyList()
@@ -112,6 +127,37 @@ class OverlayView(context: Context) : View(context) {
     private var yawDeg = 0f
     private var rebuilding = false
     private var effective: Scene = Scene()
+
+    // The scene after the yaw shift, kept between frames: recomputing it allocated a Scene and a
+    // copy of every panel on each draw, and the sensor asks for a draw fifty times a second.
+    private var mergedFrom: Scene? = null
+    private var mergedYaw = 0f
+    private var mergedEnvironment: String? = null
+    private var merged: Scene? = null
+
+    /** Releases the panoramas this view has decoded, so a trim-memory request can reclaim them. */
+    fun clearCaches() {
+        androidCanvas.clearCaches()
+        merged = null
+        mergedFrom = null
+    }
+
+    private fun mergedScene(): Scene {
+        val cached = merged
+        if (cached != null && mergedFrom === scene && mergedYaw == yawDeg && mergedEnvironment == environment) {
+            return cached
+        }
+        val next = if (environment == null) {
+            scene.withYawDegrees(yawDeg)
+        } else {
+            scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
+        }
+        mergedFrom = scene
+        mergedYaw = yawDeg
+        mergedEnvironment = environment
+        merged = next
+        return next
+    }
 
     /**
      * Merges the user's own apps into the launcher tiles. The guard in the [scene] setter keeps this
@@ -238,10 +284,12 @@ class OverlayView(context: Context) : View(context) {
         rebuildLauncher()
     }
 
-    fun setYaw(degrees: Float) {
-        if (kotlin.math.abs(degrees - yawDeg) < 0.1f) return
+    /** Returns true when the yaw actually moved, so the caller can skip work that would not change. */
+    fun setYaw(degrees: Float): Boolean {
+        if (kotlin.math.abs(degrees - yawDeg) < 0.1f) return false
         yawDeg = degrees
         invalidate()
+        return true
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -265,14 +313,11 @@ class OverlayView(context: Context) : View(context) {
         if (drawStandInBackground && environment == null) {
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
         }
-        effective = if (environment == null) {
-            scene.withYawDegrees(yawDeg)
-        } else {
-            scene.withYawDegrees(0f).copy(environment = environment, yawDeg = yawDeg)
-        }
+        effective = mergedScene()
         drawnScene = effective
+        androidCanvas.attach(canvas)
         painter.paint(
-            AndroidCanvas(canvas, context.assets, apps, backdrop),
+            androidCanvas,
             effective,
             width.toFloat(),
             height.toFloat()

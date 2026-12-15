@@ -30,8 +30,11 @@ note() {
   echo "$*" | tee -a logs/stability-summary.txt
 }
 
-number() { # first integer on a line matching $1 in file $2
-  grep -m1 -- "$1" "$2" 2>/dev/null | tr -dc '0-9\n' | head -1
+number() { # the first integer after the label $1, on the first line of $2 containing it
+  awk -v key="$1" 'index($0, key) {
+    rest = substr($0, index($0, key) + length(key))
+    if (match(rest, /[0-9]+/)) { print substr(rest, RSTART, RLENGTH); exit }
+  }' "$2" 2>/dev/null
 }
 
 alive() { # name of the checkpoint
@@ -94,7 +97,7 @@ adb shell dumpsys gfxinfo "$PKG" > logs/stability-gfxinfo-room.txt 2>&1 || true
 adb exec-out screencap -p > screenshots/stability-room.png || true
 room_frames=$(number 'Total frames rendered' logs/stability-gfxinfo-room.txt)
 room_janky=$(grep -m1 'Janky frames:' logs/stability-gfxinfo-room.txt | sed -E 's/.*\(([0-9.]+)%.*/\1/')
-room_p95=$(grep -m1 '95th percentile' logs/stability-gfxinfo-room.txt | tr -dc '0-9\n' | head -1)
+room_p95=$(number '95th percentile' logs/stability-gfxinfo-room.txt)
 note "room frames: ${room_frames} janky: ${room_janky}% p95: ${room_p95}ms"
 alive "after room swipes"
 crash_free "room"
@@ -118,7 +121,7 @@ sleep 2
 adb shell dumpsys gfxinfo "$PKG" > logs/stability-gfxinfo-panel.txt 2>&1 || true
 panel_frames=$(number 'Total frames rendered' logs/stability-gfxinfo-panel.txt)
 panel_janky=$(grep -m1 'Janky frames:' logs/stability-gfxinfo-panel.txt | sed -E 's/.*\(([0-9.]+)%.*/\1/')
-panel_p95=$(grep -m1 '95th percentile' logs/stability-gfxinfo-panel.txt | tr -dc '0-9\n' | head -1)
+panel_p95=$(number '95th percentile' logs/stability-gfxinfo-panel.txt)
 note "panel frames: ${panel_frames} janky: ${panel_janky}% p95: ${panel_p95}ms"
 alive "after panel gestures"
 crash_free "panel"
@@ -236,8 +239,9 @@ adb shell run-as "$PKG" cat "/data/data/$PKG/files/last-crash.txt" > logs/stabil
 adb logcat -d | grep 'StrictMode policy violation' > logs/stability-strictmode.txt 2>&1 || true
 anr_count=$(grep -c "$PKG" logs/stability-anr.txt 2>/dev/null || true)
 strict_count=$(wc -l < logs/stability-strictmode.txt | tr -d ' ')
-strict_disk=$(grep -c 'disk write' logs/stability-strictmode.txt 2>/dev/null || true)
-note "anr records: ${anr_count:-0} strict-mode violations: ${strict_count:-0} of them disk writes: ${strict_disk:-0}"
+strict_disk=$(grep -c 'DiskWriteViolation' logs/stability-strictmode.txt 2>/dev/null || true)
+strict_read=$(grep -c 'DiskReadViolation' logs/stability-strictmode.txt 2>/dev/null || true)
+note "anr records: ${anr_count:-0} strict-mode violations: ${strict_count:-0} (disk writes ${strict_disk:-0}, disk reads ${strict_read:-0})"
 [ "${anr_count:-0}" -gt 0 ] && fail "the system recorded an ANR for $PKG"
 [ "${strict_disk:-0}" -gt 0 ] && fail "main-thread disk writes: ${strict_disk}"
 if [ -s logs/stability-last-crash.txt ] && grep -q 'thread:' logs/stability-last-crash.txt; then

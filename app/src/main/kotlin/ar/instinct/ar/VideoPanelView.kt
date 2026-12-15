@@ -42,6 +42,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     private var assetName: String? = null
     private var muted = false
     private var prepared = false
+    private var resumedOnReturn = false
 
     /** Reports position, duration and whether the clip is running, for the media bar. */
     var onProgress: ((positionMs: Int, durationMs: Int, playing: Boolean) -> Unit)? = null
@@ -55,14 +56,10 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         if (assetName == asset && player != null) return
         release()
         assetName = asset
-        val file = copyAsset(asset) ?: run {
-            Log.i(TAG, "asset missing $asset")
-            return
-        }
         val mp = MediaPlayer()
         player = mp
         try {
-            mp.setDataSource(file.absolutePath)
+            setSource(mp, asset)
             mp.isLooping = true
             mp.setVolume(if (muted) 0f else 1f, if (muted) 0f else 1f)
             mp.setOnPreparedListener {
@@ -81,6 +78,46 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         } catch (error: Exception) {
             Log.i(TAG, "video failed ${error.javaClass.simpleName}")
             release()
+        }
+    }
+
+    /**
+     * Points the player at the clip in the APK. The build stores it uncompressed, so it can be read
+     * where it is; copying it into the cache first was a disk write on the main thread on the frame
+     * the panel opened. The copy stays as a fallback for a build where the asset is compressed.
+     */
+    private fun setSource(mp: MediaPlayer, asset: String) {
+        val descriptor = try {
+            context.assets.openFd(asset)
+        } catch (error: Exception) {
+            null
+        }
+        if (descriptor != null) {
+            descriptor.use { mp.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+            return
+        }
+        val file = copyAsset(asset) ?: throw java.io.IOException("asset missing $asset")
+        mp.setDataSource(file.absolutePath)
+    }
+
+    /** Stops the clip while the app is not on screen, remembering whether it was running. */
+    fun pauseForBackground() {
+        val mp = player ?: return
+        resumedOnReturn = prepared && runCatching { mp.isPlaying }.getOrDefault(false)
+        if (resumedOnReturn) {
+            runCatching { mp.pause() }
+            Log.i(TAG, "video paused for background")
+        }
+    }
+
+    /** Starts the clip again only if it was running when the app went to the background. */
+    fun resumeAfterBackground() {
+        if (!resumedOnReturn) return
+        resumedOnReturn = false
+        val mp = player ?: return
+        if (prepared) {
+            runCatching { mp.start() }
+            Log.i(TAG, "video resumed after background")
         }
     }
 
@@ -154,6 +191,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
         }
         player = null
         prepared = false
+        resumedOnReturn = false
         onProgress?.invoke(0, 0, false)
     }
 
