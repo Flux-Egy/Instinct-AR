@@ -287,7 +287,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (sceneName == "windows") {
             overlay.drawStandInBackground = true
             overlay.scene = Fixtures.launcher
-            overlay.post { openWindow(WindowKind.WEB, url = "https://example.com") }
+            val url = intent?.getStringExtra(EXTRA_URL) ?: "https://example.com"
+            overlay.post { openWindow(WindowKind.WEB, url = url) }
         }
         if (sceneName == "windows-two") {
             overlay.drawStandInBackground = true
@@ -1076,6 +1077,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
         const val EXTRA_YAW = "yaw"
+        /** A page to load instead of the default, so a capture can use a page that is always there. */
+        const val EXTRA_URL = "url"
 
         /** Preview and analysis sizes. The backdrop is 96 pixels wide, so analysis stays small. */
         private const val PREVIEW_W = 1920

@@ -725,6 +725,32 @@ PY
 tilt_fail=$?
 echo "window tilt check exit=$tilt_fail" >> logs/window-tilt-check.txt
 
+echo "== a tap on a leaned window's page lands on the page =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+# Two offline pages, so no network decides whether this passes: the first carries a big link, the
+# second is where it goes. A tap that lands on the link navigates, and the WebView says so itself.
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene windows --es yaw 0 \
+  --es url file:///android_asset/tap-target.html > logs/launch-tilt-tap.txt 2>&1 || true
+sleep 5
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  if adb logcat -d -s InstinctWeb | grep -q "page finished"; then break; fi
+  sleep 2
+done
+adb exec-out screencap -p > screenshots/tilt-tap-before.png || true
+adb logcat -d -s InstinctAR | grep "window page" > logs/tilt-tap-rect.txt 2>&1 || true
+# The link is drawn near the top of the page, so the tap goes just inside the page's top left corner:
+# where the link is drawn, not where a flat rectangle would have put it.
+rect=$(grep -o "at [-0-9]*,[0-9]*" logs/tilt-tap-rect.txt | tail -1 | sed "s/at //")
+tapx=$(echo "$rect" | cut -d, -f1)
+tapy=$(echo "$rect" | cut -d, -f2)
+adb shell input tap $((tapx + 90)) $((tapy + 60)) || true
+sleep 3
+adb exec-out screencap -p > screenshots/tilt-tap-after.png || true
+adb logcat -d -s InstinctWeb | grep "page finished" > logs/tilt-tap.txt 2>&1 || true
+adb logcat -d -b crash > logs/crash-tilt-tap.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 echo "== screenshots =="
 ls -la screenshots
 if [ "$anchor_fail" != "0" ]; then
