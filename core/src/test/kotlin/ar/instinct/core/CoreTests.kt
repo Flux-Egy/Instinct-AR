@@ -158,7 +158,7 @@ class LayoutSpecTest {
 
     @Test
     fun environmentsMatchTheReferenceMenu() {
-        assertEquals(6, Environments.options.size)
+        assertEquals(10, Environments.options.size)
         // The reference menu says "غرفتك"; the user asked for Modern Standard Arabic in the app.
         assertEquals("الغرفة", Environments.options[Environments.indexOf("room")].label)
         assertEquals(EnvGlyph.FILM, Environments.options[Environments.indexOf("cinema")].glyph)
