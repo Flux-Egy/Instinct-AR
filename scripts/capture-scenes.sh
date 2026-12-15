@@ -84,14 +84,18 @@ adb shell am force-stop ar.instinct.ar
 
 # Move the panel by its handle bar, then resize it from its corner bracket.
 # Panel: 520x330 centred at (288, 430), so the handle sits at (288, 589) and the bracket at (548, 595).
-adb shell input swipe 288 589 288 470 400 || true
+adb shell input swipe 288 589 288 520 300 || true
 sleep 2
+echo "pid after move: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
 adb exec-out screencap -p > screenshots/panel-moved.png || true
 adb logcat -d -b crash > logs/crash-move.txt 2>&1 || true
-adb shell input swipe 548 595 440 500 400 || true
+adb logcat -d > logs/logcat-move.txt 2>&1 || true
+adb shell input swipe 548 595 470 530 300 || true
 sleep 2
+echo "pid after resize: $(adb shell pidof ar.instinct.ar || echo none)" >> logs/alive.txt
 adb exec-out screencap -p > screenshots/panel-resized.png || true
 adb logcat -d -b crash > logs/crash-resize.txt 2>&1 || true
+adb logcat -d > logs/logcat-resize.txt 2>&1 || true
 
 # Close the panel from its control pill (last glyph, x 352, y 241) and prove it closed.
 adb shell input tap 352 241 || true
