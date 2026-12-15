@@ -54,6 +54,45 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashCapture()
+        try {
+            startInterface()
+        } catch (error: Throwable) {
+            showStartupFailure(error)
+        }
+    }
+
+    /**
+     * Writes an uncaught failure to a file on the device before the process dies, so a launch crash
+     * on a phone can be read back instead of guessed at.
+     */
+    private fun installCrashCapture() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                java.io.File(filesDir, "last-crash.txt").writeText(
+                    "thread: ${thread.name}\ndevice: ${Build.MANUFACTURER} ${Build.MODEL}, API ${Build.VERSION.SDK_INT}\n" +
+                        "app: $packageName\n\n" +
+                        Log.getStackTraceString(error)
+                )
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
+
+    /** If startup fails, show the trace on screen instead of closing with nothing to go on. */
+    private fun showStartupFailure(error: Throwable) {
+        Log.e(TAG, "startup failure", error)
+        val view = android.widget.TextView(this).apply {
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 11f
+            setPadding(24, 80, 24, 24)
+            text = "STARTUP FAILURE\n\n" + Log.getStackTraceString(error)
+        }
+        setContentView(android.widget.ScrollView(this).apply { addView(view) })
+    }
+
+    private fun startInterface() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Full-bleed passthrough: the interface owns the whole frame, with no system bars.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -69,6 +108,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sceneName = intent?.getStringExtra(EXTRA_SCENE)
         envName = intent?.getStringExtra(EXTRA_ENV)
 
+        Log.i(TAG, "startup: repositories")
         apps = AppRepository(this)
         addedApps = AddedApps(this)
 
@@ -93,6 +133,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         root.addView(previewView)
         root.addView(overlay)
         setContentView(root)
+        Log.i(TAG, "startup: views attached")
 
         if (envName != null) {
             overlay.environment = envName
@@ -105,6 +146,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = Fixtures.launcher
             requestCamera()
         }
+        Log.i(TAG, "startup: scene=${sceneName ?: "live"} env=${envName ?: "none"}")
         sensorManager = getSystemService(SENSOR_SERVICE) as? SensorManager
 
         if (sceneName == "addapps") {

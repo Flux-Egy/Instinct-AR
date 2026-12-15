@@ -41,7 +41,14 @@ class OverlayView(context: Context) : View(context) {
     var scene: Scene = Scene()
         set(value) {
             field = value
-            rebuildLauncher()
+            if (!rebuilding) {
+                rebuilding = true
+                try {
+                    rebuildLauncher()
+                } finally {
+                    rebuilding = false
+                }
+            }
             invalidate()
         }
 
@@ -59,16 +66,23 @@ class OverlayView(context: Context) : View(context) {
         }
 
     private var yawDeg = 0f
+    private var rebuilding = false
     private var effective: Scene = Scene()
 
+    /**
+     * Merges the user's own apps into the launcher tiles. The guard in the [scene] setter keeps this
+     * assignment from re-entering the setter: without it, assigning `scene` here called the setter,
+     * which called this again, until the stack ran out and the app died on launch.
+     */
     private fun rebuildLauncher() {
         val base = scene.launcher ?: return
         val tiles = if (userTiles.isEmpty()) {
-            null
+            LauncherCatalog.pageOne.tiles
         } else {
             LauncherCatalog.pageOne.tiles + userTiles
         }
-        scene = scene.copy(launcher = base.copy(tiles = tiles))
+        val next = scene.copy(launcher = base.copy(tiles = tiles))
+        if (next != scene) scene = next
     }
 
     fun setYaw(degrees: Float) {
