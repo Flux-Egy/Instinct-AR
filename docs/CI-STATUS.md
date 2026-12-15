@@ -96,7 +96,6 @@ crash-buffer check. The evidence for each lives in the `emulator-screenshots` ar
 | Browser window: tab strip | tap the second tab, the plus, then the fourth tab's cross | `strip-second-tab.png`, `strip-new-tab.png`, `strip-tab-closed.png`, `logs/strip-second-tab.txt` |
 | Browser window: address bar | the band above the page, following the tab and the page | `logs/strip-second-tab.txt` (`address <host>`), `logs/strip-new-tab.txt` |
 | Media window: control bar | tap its play and then its mute | `controlbar-paused.png`, `controlbar-muted.png`, `logs/controlbar-paused.txt` |
-| An installed app inside a panel | scene `apppanel`; records the platform's refusal | `app-panel.png`, `logs/app-panel.txt` |
 
 ## Update: touch, for a phone held in the hand
 

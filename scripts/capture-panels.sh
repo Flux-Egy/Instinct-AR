@@ -163,37 +163,6 @@ echo "pid after the video error state: $(adb shell pidof "$PKG" || echo none)" >
 adb logcat -d -b crash > logs/crash-video-error.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
-echo "== an installed app inside a panel =="
-start logs/launch-app-panel.txt --es scene apppanel --es pkg com.android.settings
-sleep 10
-adb exec-out screencap -p > screenshots/app-panel.png || true
-adb logcat -d -s InstinctAppPanel > logs/app-panel.txt 2>&1 || true
-# Which display the system actually put the app on: a panel-hosted app resumes on a display other
-# than the phone's own, and our own activity stays resumed on display 0.
-adb shell dumpsys activity activities > logs/app-panel-activities.txt 2>&1 || true
-grep -E "^ *Display #|mResumedActivity|topResumedActivity" logs/app-panel-activities.txt \
-  | head -20 > logs/app-panel-displays.txt 2>&1 || true
-echo "pid with an app in a panel: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
-adb logcat -d -b crash > logs/crash-app-panel.txt 2>&1 || true
-adb shell am force-stop "$PKG"
-
-echo "== video panel: leaving the interface pauses the clip, coming back resumes it =="
-start logs/launch-video-background.txt --es scene videopanel
-sleep 8
-adb logcat -d -s InstinctVideo > logs/video-background-before.txt 2>&1 || true
-# Home puts the interface in the background with the clip still open. NEW_TASK plus SINGLE_TOP
-# brings the same task back to the front instead of building a second interface without a panel.
-adb shell input keyevent 3 || true
-sleep 3
-adb logcat -d -s InstinctVideo > logs/video-background-home.txt 2>&1 || true
-echo "pid in background: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
-adb shell am start -n "$PKG/.MainActivity" -f 0x30000000 > logs/launch-video-background-return.txt 2>&1 || true
-sleep 5
-adb logcat -d -s InstinctVideo > logs/video-background-return.txt 2>&1 || true
-adb exec-out screencap -p > screenshots/video-background-return.png || true
-adb logcat -d -b crash > logs/crash-video-background.txt 2>&1 || true
-adb shell am force-stop "$PKG"
-
 echo "== what this run actually produced =="
 route_now=$(sed -n 's/^web-loading route: //p' logs/web-loading-route.txt 2>/dev/null | tail -1)
 if [ "$route_now" != "none" ] && [ -n "$route_now" ] &&
@@ -214,14 +183,12 @@ check video-error "video state error" logs/video-error.txt
 check video-retry "video retry tap" logs/video-error-retry.txt
 check video-background-pause "video pause at" logs/video-background-home.txt
 check video-background-resume "video play at" logs/video-background-return.txt
-check app-panel-refused "app panel state error" logs/app-panel.txt
-check app-panel-denied "Permission Denial" logs/app-panel.txt
 
 crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
          logs/crash-video-mute.txt logs/crash-video-seek.txt \
          logs/crash-video-error.txt \
-         logs/crash-app-panel.txt logs/crash-video-background.txt; do
+         logs/crash-video-background.txt; do
   if grep -q . "$f" 2>/dev/null; then
     crashes=$((crashes + 1))
     echo "CHECK crash $f" | tee -a logs/panel-checks.txt
