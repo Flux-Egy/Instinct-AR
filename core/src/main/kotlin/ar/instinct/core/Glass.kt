@@ -13,8 +13,10 @@ object Glass {
     const val SPECULAR = 0x3DFFFFFF
     const val SHADE = 0x40000000
     const val OUTER = 0x38000000
-    const val FROST_TOP = 0x66FFFFFF
-    const val FROST_BOTTOM = 0x33141419
+    // The frost tint stays dark on purpose: the blur supplies the room, the tint supplies the
+    // chrome. A white tint turned every pill pale as soon as the room behind it was bright.
+    const val FROST_TOP = 0xA8141416.toInt()
+    const val FROST_BOTTOM = 0xC4121216.toInt()
 
     fun surface(c: Canvas2D, l: Float, t: Float, r: Float, b: Float, radius: Float, enabled: Boolean = true) {
         if (!enabled) {
