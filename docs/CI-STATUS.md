@@ -59,3 +59,33 @@ are local renders, not CI, and not device captures.
   play or pause, rewind, forward, mute, expand, collapse and close on a video panel.
 - Each of those paths has its own CI capture and its own touch log line (`InstinctTouch`,
   `InstinctAR: panel action`, `InstinctVideo`).
+
+## What CI taps on every push
+
+Every line below is a step in `scripts/capture-scenes.sh` that ends with a capture, a log line and a
+crash-buffer check. The evidence for each lives in the `emulator-screenshots` artifact.
+
+| Path | How it is exercised | Evidence in the artifact |
+| --- | --- | --- |
+| Launch, live | plain `am start`, no extras | `00-launch.png`, `logs/crash.txt` |
+| Launch, every scene | one launch per scene name | `screenshots/<scene>.png`, `logs/crash-<scene>.txt` |
+| Launcher tile opens an installed app | tap the first slot | `logs/after-tile-tap.txt` names that app's activity |
+| Launcher page swipe | swipe across the tiles | `launcher-swipe.png` |
+| Environment menu | tap the top pill's middle glyph | `env-menu.png` |
+| Environment slot | tap a thumbnail | `env-selected.png` |
+| Palm button closes and reopens | two taps at (150, 690) | `palm-open/closed/reopened.png`, `logs/palm-actions.txt` |
+| خروج pill | tap (144, 570) | `logs/after-exit.txt` names the system launcher |
+| App list from the top pill | tap the grid glyph | picker dialog opens |
+| Picker lists every app | open the picker | `logs/picker.txt`: `picker items 17` |
+| Picker pick pins an app | tap the Camera row | `picker-picked.png`, `picker pick ... total=1` |
+| فتح لوحة pill opens a panel | tap (420, 570) | `webpanel-tap.png` |
+| Web panel with a real page | scene `webpanel` | `panel-before-drag.png`, `logs/webview.txt` |
+| Panel move | drag the handle | `panel-moved.png`, `logs/touch-move.txt` |
+| Panel resize from the corner | drag the bracket | `panel-resized.png`, `logs/touch-resize.txt` |
+| Panel geometry survives a restart | drag, force-stop, relaunch | `persist-restored.png`, `logs/logcat-persist.txt` |
+| Video panel plays | scene `videopanel` | `videopanel.png`, `logs/video.txt` |
+| Panel pill: play or pause | tap glyph 1 | `videopanel-paused.png`, `logs/video-actions.txt` |
+| Panel pill: close | tap the red X | `videopanel-closed.png` |
+
+Not covered, and not claimed: hand tracking, the palm button following a hand, and camera
+passthrough on a real phone. See `docs/LIMITS.md`.
