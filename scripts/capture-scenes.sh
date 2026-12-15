@@ -377,31 +377,41 @@ adb logcat -d -s InstinctAR | grep -c "panel content" > logs/repeat-count.txt 2>
 need_nonempty logs/repeat-count.txt "repeat-count"
 adb shell am force-stop ar.instinct.ar
 
-echo "== panel geometry survives a restart =="
+echo "== a window opens at the same rectangle every time =="
+# This step used to drag a panel's handle at (288,589) and check the geometry survived a restart. The
+# action pill opens a window now, not the old 520x330 panel, so that handle was not there and the drag
+# went nowhere. Panels are no longer the live path at all, and their saved arrangement is only read by
+# the scene-only panel opener, so what is left to prove is that a window opens where the model puts it,
+# twice, with a restart in between.
 adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-1.txt 2>&1 || true
 sleep 6
-# Third action pill opens a real page in a panel at the default rectangle, top edge at y 265.
 tap 420 570
 sleep 6
 shot persist-before
-# Drag the panel up by its handle, which sits at (288, 589) on the default rectangle.
-swipe 288 589 288 480 400
-sleep 2
-shot persist-dragged
-adb logcat -d -s InstinctTouch > logs/touch-persist-drag.txt 2>&1 || true
+adb logcat -d -s InstinctAR > logs/persist-before.txt 2>&1 || true
+need logs/persist-before.txt "window open win-browser" "the action pill opened no window"
+first=$(grep -o "window open win-browser [0-9]*x[0-9]* at [0-9]*,[0-9]*" logs/persist-before.txt | tail -1)
 adb shell am force-stop ar.instinct.ar
 sleep 1
+adb logcat -c || true
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-2.txt 2>&1 || true
 sleep 6
 tap 420 570
 sleep 6
 shot persist-restored
+adb logcat -d -s InstinctAR > logs/persist-after.txt 2>&1 || true
+second=$(grep -o "window open win-browser [0-9]*x[0-9]* at [0-9]*,[0-9]*" logs/persist-after.txt | tail -1)
+echo "first: $first" > logs/persist-rects.txt
+echo "second: $second" >> logs/persist-rects.txt
+if [ -z "$first" ] || [ "$first" != "$second" ]; then
+  echo "the window did not open at the same rectangle after a restart: '$first' then '$second'" >&2
+  exit 1
+fi
 adb logcat -d -b crash > logs/crash-persist.txt 2>&1 || true
-adb logcat -d > logs/logcat-persist.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
 echo "== a press is shown before the finger lifts =="
