@@ -164,6 +164,23 @@ echo "pid with an app in a panel: $(adb shell pidof "$PKG" || echo none)" >> log
 adb logcat -d -b crash > logs/crash-app-panel.txt 2>&1 || true
 adb shell am force-stop "$PKG"
 
+echo "== video panel: leaving the interface pauses the clip, coming back resumes it =="
+start logs/launch-video-background.txt --es scene videopanel
+sleep 8
+adb logcat -d -s InstinctVideo > logs/video-background-before.txt 2>&1 || true
+# Home puts the interface in the background with the clip still open. NEW_TASK plus SINGLE_TOP
+# brings the same task back to the front instead of building a second interface without a panel.
+adb shell input keyevent 3 || true
+sleep 3
+adb logcat -d -s InstinctVideo > logs/video-background-home.txt 2>&1 || true
+echo "pid in background: $(adb shell pidof "$PKG" || echo none)" >> logs/alive.txt
+adb shell am start -n "$PKG/.MainActivity" -f 0x30000000 > logs/launch-video-background-return.txt 2>&1 || true
+sleep 5
+adb logcat -d -s InstinctVideo > logs/video-background-return.txt 2>&1 || true
+adb exec-out screencap -p > screenshots/video-background-return.png || true
+adb logcat -d -b crash > logs/crash-video-background.txt 2>&1 || true
+adb shell am force-stop "$PKG"
+
 echo "== what this run actually produced =="
 if grep -q "web state loading" logs/web-loading.txt 2>/dev/null &&
    ! grep -q "web state error" logs/web-loading.txt 2>/dev/null; then
@@ -188,6 +205,8 @@ check video-seek-forward "video seek" logs/video-seek-forward.txt
 check video-seek-back "video seek" logs/video-seek-back.txt
 check video-error "video state error" logs/video-error.txt
 check video-retry "video retry tap" logs/video-error-retry.txt
+check video-background-pause "video pause at" logs/video-background-home.txt
+check video-background-resume "video play at" logs/video-background-return.txt
 check app-panel "app panel .* launched=true" logs/app-panel.txt
 check app-panel-display "Display #1" logs/app-panel-displays.txt
 
@@ -195,7 +214,7 @@ crashes=0
 for f in logs/crash-web-loading.txt logs/crash-web-error.txt logs/crash-web-scroll.txt \
          logs/crash-web-zoom.txt logs/crash-video-mute.txt logs/crash-video-seek.txt \
          logs/crash-video-error.txt \
-         logs/crash-app-panel.txt; do
+         logs/crash-app-panel.txt logs/crash-video-background.txt; do
   if grep -q . "$f" 2>/dev/null; then
     crashes=$((crashes + 1))
     echo "CHECK crash $f" | tee -a logs/panel-checks.txt

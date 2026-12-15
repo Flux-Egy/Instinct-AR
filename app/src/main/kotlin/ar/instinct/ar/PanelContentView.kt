@@ -224,6 +224,22 @@ class PanelContentView(context: Context) : FrameLayout(context) {
         return true
     }
 
+    /** Stops the page's audio and timers while the interface is not on screen. */
+    fun pauseForBackground() {
+        val view = web ?: return
+        view.onPause()
+        view.pauseTimers()
+        Log.i(TAG, "web paused for background ${currentUrl ?: ""}")
+    }
+
+    /** Lets the page run again when the interface comes back. */
+    fun resumeAfterBackground() {
+        val view = web ?: return
+        view.onResume()
+        view.resumeTimers()
+        Log.i(TAG, "web resumed from background ${currentUrl ?: ""}")
+    }
+
     fun clear() {
         currentUrl = null
         state = State.READY

@@ -54,6 +54,7 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     private var muted = false
     private var prepared = false
     private var failed = false
+    private var resumeOnReturn = false
 
     private val card: LinearLayout
     private val title: TextView
@@ -236,6 +237,31 @@ class VideoPanelView(context: Context) : FrameLayout(context) {
     }
 
     fun isMuted(): Boolean = muted
+
+    /**
+     * Stops the clip when the interface leaves the screen. A phone goes into a pocket with the app
+     * still running, and a clip that keeps playing there is audio the user cannot stop or see.
+     */
+    fun pauseForBackground() {
+        if (!prepared) return
+        val mp = player ?: return
+        val wasPlaying = runCatching { mp.isPlaying }.getOrDefault(false)
+        resumeOnReturn = wasPlaying
+        if (wasPlaying) {
+            runCatching { mp.pause() }
+            Log.i(TAG, "video pause at ${positionMs()} reason=background")
+        }
+        publish()
+    }
+
+    /** Picks the clip back up only if it was running when the interface left the screen. */
+    fun resumeAfterBackground() {
+        if (!prepared || !resumeOnReturn) return
+        resumeOnReturn = false
+        runCatching { player?.start() }
+        Log.i(TAG, "video play at ${positionMs()} reason=background")
+        publish()
+    }
 
     /** Called on a timer by the activity so the media bar follows the clip. */
     fun publish() {

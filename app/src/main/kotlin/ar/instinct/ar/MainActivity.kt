@@ -652,11 +652,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        if (::videoContent.isInitialized) videoContent.resumeAfterBackground()
+        if (::panelContent.isInitialized) panelContent.resumeAfterBackground()
     }
 
     override fun onPause() {
         super.onPause()
         sensorManager?.unregisterListener(this)
+        // A clip or a page that keeps playing after the user leaves the interface is audio he cannot
+        // see or stop, on a phone that goes into a pocket. Both are picked up again on the way back.
+        if (::videoContent.isInitialized) videoContent.pauseForBackground()
+        if (::panelContent.isInitialized) panelContent.pauseForBackground()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
