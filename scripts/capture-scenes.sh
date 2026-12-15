@@ -513,6 +513,22 @@ need_nonempty logs/scroll-rect-after.txt "scroll-rect-after"
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== an expanded window stands in the room when the head turns =="
+# EXPAND fills most of the frame, so the one thing that keeps it a window standing in the room is that
+# the turn moves it. Ten degrees moves every window fifty pixels: the drawn rectangle and the page
+# inside it both have to shift by that much, and the flat frame is the control for the comparison.
+for turn in windowturn windowturn-turned; do
+  adb shell am force-stop ar.instinct.ar
+  adb logcat -c || true
+  adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene "$turn" > "logs/launch-$turn.txt" 2>&1 || true
+  sleep 8
+  shot "$turn"
+  adb logcat -d -s InstinctAR | grep -E "turn yaw|window page" > "logs/$turn.txt" 2>&1 || true
+  adb logcat -d -s InstinctAR | grep -E "window win-browser wasExpanded" > "logs/$turn-expanded.txt" 2>&1 || true
+  adb logcat -d -b crash > "logs/crash-$turn.txt" 2>&1 || true
+  adb shell am force-stop ar.instinct.ar
+done
+
 echo "== the older panel path still resizes from its corner =="
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
@@ -551,6 +567,39 @@ adb logcat -d -s InstinctAR | grep "panel content" > logs/scroll-rect-after.txt 
 need_nonempty logs/scroll-rect-after.txt "scroll-rect-after"
 adb logcat -d -b crash > logs/crash-scroll.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
+echo "== the taskbar lists every window and brings one forward =="
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene taskbar > logs/launch-taskbar.txt 2>&1 || true
+sleep 8
+shot taskbar
+# Three windows, two of the same kind and one of another. The strip carries a glyph per window and no
+# labels, so the two identical glyphs are told apart by the plated slot and by which window a tap raises.
+# The strip is 72 tall at the bottom of the frame with 72 pitch slots centred, so the first slot's centre
+# is (216, 988), and that slot belongs to the browser, which is behind the others.
+tap 216 988
+sleep 2
+shot taskbar-raised
+adb logcat -d -s InstinctTouch | grep -E "target=taskbar|taskbar raise|window raise" > logs/taskbar.txt 2>&1 || true
+need logs/taskbar.txt "taskbar" "a tap on a taskbar slot did not name a taskbar slot"
+adb logcat -d -b crash > logs/crash-taskbar.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
+echo "== the taskbar at a 411 dp phone, where the numerals have to read =="
+# 1080 px at density 420 is 411 dp across, the width the interface was designed against. The strip's
+# numerals are the one thing whose size cannot be judged on the 576 reference frame.
+adb shell wm size 1080x1920 || true
+adb shell wm density 420 || true
+adb shell am force-stop ar.instinct.ar
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene taskbar > logs/launch-taskbar-phone.txt 2>&1 || true
+sleep 8
+shot taskbar-411dp
+adb logcat -d -b crash > logs/crash-taskbar-phone.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+# Back to the capture frame, not the device default: every later step taps 576 x 1024 coordinates.
+adb shell wm size 576x1024 || true
+adb shell wm density 160 || true
 echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
 bash scripts/capture-panels.sh
 

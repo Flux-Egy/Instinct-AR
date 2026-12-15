@@ -163,7 +163,9 @@ data class Desktop(val windows: List<Window> = emptyList()) {
     private fun clampY(w: Window, centerY: Float): Float {
         val keep = ChromeTokens.KEEP_VISIBLE
         val minCy = w.height / 2f - (w.height - keep)
-        val maxCy = Spec.REF_H - w.height / 2f + (w.height - keep)
+        // The floor of the room is the top of the taskbar strip, not the bottom of the frame: a window
+        // that could be dragged over the strip would hide the way back to itself.
+        val maxCy = Taskbar.strip().top - w.height / 2f
         return centerY.coerceIn(minCy, maxCy)
     }
 

@@ -38,6 +38,7 @@ import ar.instinct.core.Panel
 import ar.instinct.core.PanelKind
 import ar.instinct.core.PillIcon
 import ar.instinct.core.Spec
+import ar.instinct.core.Taskbar
 import ar.instinct.core.ChromeTokens
 import ar.instinct.core.Window
 import ar.instinct.core.WindowKind
@@ -297,6 +298,53 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 openWindow(WindowKind.WEB, url = "https://example.com")
             }
         }
+
+        // Capture aid: three windows, two of them carrying the same title, so the strip has to say
+        // which is which and a slot has to bring the window behind them to the front.
+        if (sceneName == "taskbar") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            overlay.post {
+                // Two windows of the same kind and one of another: the strip lists them in stacking
+                // order with no labels, so the two identical glyphs are told apart by the plated slot
+                // and by which window a tap raises.
+                openWindow(WindowKind.WEB, url = "https://example.com")
+                openWindow(WindowKind.WEB, appId = "short", url = "https://example.com")
+                openWindow(WindowKind.VIDEO, asset = VIDEO_ASSET)
+                // Staggered on purpose: opened one after another they land almost on top of each other,
+                // and then the strip's numerals point at slots that look like a single window.
+                overlay.scene.desktop?.let { desktop ->
+                    val placed = desktop
+                        .place("win-clip", 150f, 200f)
+                        .place("win-browser", 330f, 560f)
+                        .place("win-short", 240f, 800f)
+                    overlay.scene = overlay.scene.copy(desktop = placed)
+                }
+            }
+        }
+
+        // Capture aid: an expanded window, with the head straight and then turned. Two scenes rather
+        // than one timed scene, so a capture never races the emulator's delay. An expanded window
+        // covers most of the glass, and these two frames are how the build shows it is still standing
+        // in the room: the turn moves it fifty pixels, the same as any other window.
+        if (sceneName == "windowturn" || sceneName == "windowturn-turned") {
+            overlay.drawStandInBackground = true
+            overlay.scene = Fixtures.launcher
+            val turn = if (sceneName == "windowturn-turned") TURN_DEGREES else 0f
+            overlay.post {
+                openWindow(WindowKind.WEB, url = "https://example.com")
+                overlay.postDelayed({
+                    overlay.scene.desktop?.focused()?.let { handleWindowAction(it, PillIcon.EXPAND) }
+                    overlay.setYaw(turn)
+                    syncPanelContent()
+                    val painted = overlay.paintedScene().desktop?.focused()
+                    val rect = painted?.let {
+                        "${it.left.toInt()},${it.top.toInt()},${it.right.toInt()},${it.bottom.toInt()}"
+                    } ?: "none"
+                    Log.i(TAG, "turn yaw=$turn window ${painted?.id ?: "none"} $rect")
+                }, 900)
+            }
+        }
     }
 
     /** Tiles whose app is portrait by nature, so they open in the phone-shaped window. */
@@ -407,9 +455,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      * when a desktop is open, otherwise the panel the painter drew, including the yaw shift.
      */
     private fun syncPanelContent() {
-        val desktop = overlay.scene.desktop
+        // The painted scene, not the model: with the head turned the model's windows are fifty pixels
+        // from where they are drawn, and a page placed from the model would sit on the glass while its
+        // frame turned away.
+        val painted = overlay.paintedScene()
+        val desktop = painted.desktop
         if (desktop != null) {
-            val chrome = overlay.scene.chrome
+            val chrome = painted.chrome
             val visible = desktop.visible()
             val page = desktop.focused()?.takeIf { it.kind == WindowKind.WEB }
                 ?: visible.lastOrNull { it.kind == WindowKind.WEB }
@@ -902,22 +954,32 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         syncPanelContent()
     }
 
+    /**
+     * Where each window sat before it was expanded, so the same glyph puts it back in the place the
+     * user left it instead of at the kind's default spot.
+     */
+    private val rectBeforeExpand = mutableMapOf<String, FloatArray>()
+
     /** EXPAND fills most of the frame with the window; the same glyph puts it back. */
     private fun expandWindow(window: Window) {
         val desktop = overlay.scene.desktop ?: return
-        val rect = defaultRect(window.kind, window.shape)
-        val isExpanded = window.width > Spec.REF_W - 60f
-        val next = if (isExpanded) {
-            window.copy(centerX = rect[0], centerY = rect[1], width = rect[2], height = rect[3])
+        val wasExpanded = window.width > Spec.REF_W - 60f
+        val next = if (wasExpanded) {
+            val back = rectBeforeExpand.remove(window.id) ?: defaultRect(window.kind, window.shape)
+            window.copy(centerX = back[0], centerY = back[1], width = back[2], height = back[3])
         } else {
+            rectBeforeExpand[window.id] =
+                floatArrayOf(window.centerX, window.centerY, window.width, window.height)
+            // Centred in the room above the taskbar, not in the whole frame: the strip is reserved
+            // room, and an expanded window that reached under it would cover the way back to itself.
             window.copy(
                 centerX = Spec.REF_W / 2f,
-                centerY = Spec.REF_H / 2f,
+                centerY = Taskbar.strip().top / 2f,
                 width = Spec.REF_W - 32f,
-                height = Spec.REF_H - 220f
+                height = Taskbar.strip().top - 220f
             )
         }
-        Log.i(TAG, "window ${window.id} expanded=$isExpanded ${next.width.toInt()}x${next.height.toInt()}")
+        Log.i(TAG, "window ${window.id} wasExpanded=$wasExpanded ${next.width.toInt()}x${next.height.toInt()}")
         overlay.scene = overlay.scene.copy(desktop = desktop.update(window.id) { next })
     }
 
@@ -997,6 +1059,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        // A capture scene fixes its own head angle. The live sensor kept overwriting it a moment after
+        // the scene set it, so the turned frame was captured unturned and the turn looked unproven.
+        if (sceneName != null) return
         val rotation = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(rotation, event.values)
         val orientation = FloatArray(3)
@@ -1051,6 +1116,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         private const val VIDEO_ASSET = "media/clip-demo.mp4"
         /** Height of the address band at the top of a browser window's content rectangle. */
         private const val ADDRESS_H = 30f
+        /** How far the head is turned in the turned-window capture scene; the app turns one degree at a time. */
+        private const val TURN_DEGREES = 10f
         const val EXTRA_SCENE = "scene"
         const val EXTRA_ENV = "env"
         const val EXTRA_URL = "url"

@@ -115,6 +115,9 @@ not mean every control was tested.
   no dead strip between two of them.
 - The launcher's left top-pill glyph has no hit box at all, because it has no job (see above). A tap
   there does nothing rather than opening the environment menu by accident.
+- The taskbar holds eleven slots at the 48 dp fingertip floor. Past that the strip stops taking
+  new slots rather than shrinking them below a finger, so with more windows open than that the
+  extra ones are reachable only by closing something.
 - Windows have no resize gesture. The desktop architecture gives a window a drag strip, a close
   control and a pill, and nothing that resizes it, so none was invented: a tap on a window's corner
   does what a tap on the window does, which is to bring it forward. Panels still resize from their

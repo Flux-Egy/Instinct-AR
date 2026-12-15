@@ -41,6 +41,9 @@ class ScenePainter(private val glassEnabled: Boolean = true) {
             val desktop = scene.desktop
             if (desktop != null) {
                 WindowPainter.paint(c, desktop, scene.chrome, glassEnabled)
+                // The strip is chrome in front of the room, drawn after the windows so a window can
+                // never cover the way back to itself.
+                Taskbar.paint(c, desktop)
             } else {
                 for (panel in scene.panelsInDrawOrder()) drawPanel(c, panel)
             }
