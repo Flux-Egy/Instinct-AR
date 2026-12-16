@@ -105,10 +105,14 @@ need_nonempty logs/restore-room.txt "restore-room"
 # where the dark chrome puts the drag strip (the light chrome puts it in the title bar).
 tap 420 570
 sleep 6
+adb logcat -d -s InstinctAR InstinctTouch | grep "window open" > logs/restore-open.txt 2>&1 || true
+need logs/restore-open.txt "window open" "the action pill opened no window to move"
 swipe 288 735 218 660 400
 sleep 2
 shot restore-moved
-adb logcat -d -s InstinctAR | grep "geometry settled" | tail -1 > logs/restore-moved.txt 2>&1 || true
+# The drag end line is written by the overlay, which logs on InstinctTouch, not on InstinctAR: reading
+# only the activity's tag is why this step found nothing on its first run while the window had moved.
+adb logcat -d -s InstinctAR InstinctTouch | grep "geometry settled" | tail -1 > logs/restore-moved.txt 2>&1 || true
 need_nonempty logs/restore-moved.txt "restore-moved"
 moved_rect=$(grep -o "rect=window [a-z-]* [-0-9]*,[0-9-]*,[0-9-]*,[0-9-]*" logs/restore-moved.txt | sed "s/rect=//" | tail -1)
 : > logs/restore-compare.txt
