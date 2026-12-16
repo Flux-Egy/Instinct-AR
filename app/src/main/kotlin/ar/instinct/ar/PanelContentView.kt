@@ -144,6 +144,10 @@ class PanelContentView(context: Context) : FrameLayout(context) {
 
             override fun onPageFinished(view: WebView, url: String) {
                 onUrlChanged?.invoke(url)
+                // The page the WebView actually has, which is not the url the app asked for once the
+                // user follows a link. The ready line prints the requested url, so a step that wants
+                // to prove a press reached the page needs this one.
+                Log.i(TAG, "page landed $url")
                 // A failed main frame still finishes: the WebView paints its own error page first.
                 // Keeping the panel's own error state on top of it is the honest picture.
                 if (mainFrameFailed) return

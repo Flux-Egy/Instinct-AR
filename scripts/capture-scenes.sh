@@ -1059,7 +1059,7 @@ tapx=$(echo "$rect" | sed -E "s/.* at (-?[0-9]+),(-?[0-9]+)/\1/")
 tapy=$(echo "$rect" | sed -E "s/.* at (-?[0-9]+),(-?[0-9]+)/\2/")
 tap_raw $((tapx + pagew / 2)) $((tapy + pageh / 2))
 sleep 3
-if ! adb logcat -d -s InstinctWeb | grep -q "tap-landed.html"; then
+if ! adb logcat -d -s InstinctWeb | grep -q "page landed.*tap-landed.html"; then
   # A press that leaves no trace on the page is the one case where a second attempt is the only way to
   # tell a lost press from a press the page never got. It is written down, and a second miss fails.
   echo "re-issuing the press on the page once: the page did not follow its link" >&2
@@ -1068,12 +1068,12 @@ if ! adb logcat -d -s InstinctWeb | grep -q "tap-landed.html"; then
   sleep 3
 fi
 shot tilt-tap-after
-adb logcat -d -s InstinctWeb | grep "web state ready" > logs/tilt-tap.txt 2>&1 || true
+adb logcat -d -s InstinctWeb | grep -E "web state ready|page landed" > logs/tilt-tap.txt 2>&1 || true
 adb logcat -d -s InstinctTouch > logs/tilt-tap-touch.txt 2>&1 || true
 # The proof that the press reached the page is the page itself: the WebView followed the link and said
 # which page it landed on. Without this line the step showed a screenshot of a page and asserted
 # nothing, which is how the click-through half of the press rule stayed unproven for so long.
-need logs/tilt-tap.txt "tap-landed.html" "the press did not reach the page: the WebView never followed the link"
+need logs/tilt-tap.txt "page landed file:///android_asset/tap-landed.html" "the press did not reach the page: the WebView never followed the link"
 # And it reached the page as a press on an already focused window, not as a press that raised the
 # window and stopped there.
 need_not logs/tilt-tap-touch.txt "window raise" "the press was consumed as a raise instead of reaching the page"
