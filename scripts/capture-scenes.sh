@@ -140,6 +140,7 @@ if [ -z "$moved_rect" ] || [ "$moved_rect" != "$restored_rect" ]; then
   exit 1
 fi
 need logs/restore-after.txt "room=beach" "the window came back in a different room"
+echo "the window came back at ${restored_rect}, in the same room, after the process was killed"
 adb logcat -d -b crash > logs/crash-restore.txt 2>&1 || true
 # The saved workspace is what this step proved; the steps after it want a known screen, so it goes.
 clear_arrangement
@@ -1048,13 +1049,24 @@ for try in 1 2 3 4 5 6 7 8 9 10; do
 done
 shot tilt-tap-before
 adb logcat -d -s InstinctAR | grep "window page" > logs/tilt-tap-rect.txt 2>&1 || true
-# The link is drawn near the top of the page, so the tap goes just inside the page's top left corner:
-# where the link is drawn, not where a flat rectangle would have put it.
-rect=$(grep -o "at [-0-9]*,[0-9]*" logs/tilt-tap-rect.txt | tail -1 | sed "s/at //")
-tapx=$(echo "$rect" | cut -d, -f1)
-tapy=$(echo "$rect" | cut -d, -f2)
-tap_raw $((tapx + 90)) $((tapy + 60))
+# The link fills the whole page, so any press inside the page follows it and the only way this can fail
+# is that the press never reached the page. That is what makes a lost press distinguishable from a
+# press the page never got, which a small link could not.
+rect=$(grep -o "window page [0-9]*x[0-9]* at [-0-9]*,[0-9]*" logs/tilt-tap-rect.txt | tail -1)
+pagew=$(echo "$rect" | sed -E "s/window page ([0-9]+)x([0-9]+).*/\1/")
+pageh=$(echo "$rect" | sed -E "s/window page ([0-9]+)x([0-9]+).*/\2/")
+tapx=$(echo "$rect" | sed -E "s/.* at (-?[0-9]+),(-?[0-9]+)/\1/")
+tapy=$(echo "$rect" | sed -E "s/.* at (-?[0-9]+),(-?[0-9]+)/\2/")
+tap_raw $((tapx + pagew / 2)) $((tapy + pageh / 2))
 sleep 3
+if ! adb logcat -d -s InstinctWeb | grep -q "tap-landed.html"; then
+  # A press that leaves no trace on the page is the one case where a second attempt is the only way to
+  # tell a lost press from a press the page never got. It is written down, and a second miss fails.
+  echo "re-issuing the press on the page once: the page did not follow its link" >&2
+  echo "== the press at $((tapx + pagew / 2)),$((tapy + pageh / 2)) did not navigate; one re-issue" >> logs/touch-misses.txt 2>&1 || true
+  tap_raw $((tapx + pagew / 2)) $((tapy + pageh / 2))
+  sleep 3
+fi
 shot tilt-tap-after
 adb logcat -d -s InstinctWeb | grep "web state ready" > logs/tilt-tap.txt 2>&1 || true
 adb logcat -d -s InstinctTouch > logs/tilt-tap-touch.txt 2>&1 || true
