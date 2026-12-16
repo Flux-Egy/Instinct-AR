@@ -245,6 +245,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             this.onPanelGeometryChanged = {
                 syncPanelContent()
                 this.scene.panels.firstOrNull { it.contentUrl != null }?.let { arrangement.save(it) }
+                saveArrangement()
             }
             this.onEnvironmentSelected = { id ->
                 // The room slot means the live camera, not a panorama.
@@ -253,6 +254,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 this.environment = room
                 this.scene = this.scene.copy(envMenu = false)
                 syncPanelContent()
+                saveArrangement()
             }
         }
         addressBar = AddressBarView(this).apply {
@@ -300,6 +302,28 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = Fixtures.byName(sceneName)
         } else {
             overlay.scene = Fixtures.launcher
+            // The live app comes back to the workspace it left: the same windows in the same places,
+            // in the same room. A capture scene is a known arrangement on purpose and never restores.
+            arrangement.loadWindows()?.let { saved ->
+                overlay.scene = overlay.scene.copy(desktop = Desktop(saved.windows), launcher = null)
+                if (saved.environment != null) overlay.environment = saved.environment
+                saved.windows.sortedBy { it.z }.forEach { w ->
+                    // The rectangle is logged in the same form a drag end logs it, so a run can compare
+                    // the two strings instead of converting one into the other.
+                    Log.i(
+                        TAG,
+                        "window restore ${w.id} ${w.width.toInt()}x${w.height.toInt()} " +
+                            "at ${w.centerX.toInt()},${w.centerY.toInt()} " +
+                            "rect=window ${w.id} ${w.left.toInt()},${w.top.toInt()}," +
+                            "${w.right.toInt()},${w.bottom.toInt()} room=${saved.environment ?: "live camera"}"
+                    )
+                }
+                // A window that comes back has to come back with its page, not as an empty frame.
+                saved.windows.firstOrNull { it.contentUrl != null }?.contentUrl?.let { url ->
+                    overlay.post { if (::panelContent.isInitialized) panelContent.show(url) }
+                }
+                Log.i(TAG, "arrangement restored windows=${saved.windows.size}")
+            }
             requestCamera()
         }
         Log.i(TAG, "startup: scene=${sceneName ?: "live"} env=${envName ?: "none"}")
@@ -941,6 +965,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (url != null) panelContent.show(url)
         if (asset != null) startClip(asset, id)
         overlay.post { syncPanelContent() }
+        saveArrangement()
     }
 
     /** Plays a clip inside the window that hosts it, and keeps that window's progress current. */
@@ -962,6 +987,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     /** Takes a window off the desktop. The last one closed hands the frame back to the launcher. */
+    /**
+     * Writes down where the windows are and which room they stand in. Called after anything that
+     * moves, opens or closes one, so a process that is killed without warning still comes back to the
+     * workspace the user left.
+     */
+    private fun saveArrangement() {
+        val windows = overlay.scene.desktop?.windows ?: emptyList()
+        arrangement.saveWindows(windows, overlay.environment)
+    }
+
     private fun closeWindow(window: Window) {
         val desktop = overlay.scene.desktop ?: return
         val next = desktop.close(window.id)
@@ -975,6 +1010,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             overlay.scene = overlay.scene.copy(desktop = next)
         }
         syncPanelContent()
+        saveArrangement()
     }
 
     /**

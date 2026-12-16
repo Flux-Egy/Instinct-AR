@@ -173,10 +173,10 @@ not mean every control was tested.
 - The taskbar holds eleven slots at the 48 dp fingertip floor. Past that the strip stops taking
   new slots rather than shrinking them below a finger, so with more windows open than that the
   extra ones are reachable only by closing something.
-- A window's geometry is not remembered across a restart. It opens where the model puts it every
-  time, which is what the capture check compares. The older panel path still saves and restores its
-  rectangle, but panels are no longer the live path, so nothing the user does reaches that. Making a
-  window remember its place is a small feature on top of what exists, not a behaviour to assume.
+- A window's geometry is remembered across a restart. Its rectangle and the room it stood in are
+  written down whenever it moves, opens or closes, and the next launch puts them back with the page
+  reloaded. What is not remembered is anything transient: a clip comes back playing rather than
+  paused, the tab a page was on is not kept, and neither is how far a page was scrolled.
 - Windows have no resize gesture. The desktop architecture gives a window a drag strip, a close
   control and a pill, and nothing that resizes it, so none was invented: a tap on a window's corner
   does what a tap on the window does, which is to bring it forward. Panels still resize from their
@@ -198,11 +198,12 @@ not mean every control was tested.
   swallowed: it does not also reach the page or the clip under the finger, which is what stops a tap
   meant to bring a window forward from following whatever link was under it. A press on the window
   that is already in use goes straight to the page, so scrolling and scrubbing are unaffected.
-- What is checked on the emulator: a press on a window that is not in use raises it, and a press on the
-  window that is in use reaches its page (the page scrolls and the overlay's touch log stays empty).
-  NOT checked: that a press on a page belonging to a background window is swallowed before it reaches
-  a link. That arrangement could not be produced in a capture scene, so the rule is implemented but
-  the click-through half is unproven.
+- What is checked on the emulator: a press on a window that is not in use raises it; a press on the
+  window that is in use reaches its page, as a scroll (the page scrolls and the overlay's touch log
+  stays empty) and as a tap on a link (the WebView follows the link, reports the page it landed on,
+  and no raise is logged for that press). NOT checked: that a press on a page belonging to a
+  background window is swallowed before it reaches a link. That arrangement could not be produced in
+  a capture scene, so the rule is implemented but that half stays unproven.
 
 ## Dead ends that were closed
 

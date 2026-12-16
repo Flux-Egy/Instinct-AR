@@ -82,6 +82,56 @@ shot env-selected
 adb logcat -d -b crash > logs/crash-env-menu.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 
+echo "== a window comes back where it was, in the same room, after the process is killed =="
+adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
+adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
+adb logcat -c || true
+# A fixed head angle of zero, so the rectangle the painter draws and the rectangle the model holds are
+# the same numbers: the comparison below is an exact string match on purpose.
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es yaw 0 > logs/launch-restore-first.txt 2>&1 || true
+sleep 8
+# A room first, because the window has to come back with the room it stood in.
+tap 288 258
+sleep 2
+tap 47 420
+sleep 5
+adb logcat -d -s InstinctAR | grep "environment selected" | tail -1 > logs/restore-room.txt 2>&1 || true
+need_nonempty logs/restore-room.txt "restore-room"
+# Then a window, opened from the action pill and moved by the handle inside its bottom edge, which is
+# where the dark chrome puts the drag strip (the light chrome puts it in the title bar).
+tap 420 570
+sleep 6
+swipe 288 735 218 660 400
+sleep 2
+shot restore-moved
+adb logcat -d -s InstinctAR | grep "geometry settled" | tail -1 > logs/restore-moved.txt 2>&1 || true
+need_nonempty logs/restore-moved.txt "restore-moved"
+moved_rect=$(grep -o "rect=window [a-z-]* [-0-9]*,[0-9-]*,[0-9-]*,[0-9-]*" logs/restore-moved.txt | sed "s/rect=//" | tail -1)
+: > logs/restore-compare.txt
+echo "settled:  ${moved_rect:-none}" >> logs/restore-compare.txt
+# A real kill, not a scene reload: the process has to be gone before the second launch, and the run
+# says so rather than assuming it.
+adb shell am force-stop ar.instinct.ar
+sleep 2
+adb shell pidof ar.instinct.ar > logs/restore-pid.txt 2>&1 || true
+need_empty logs/restore-pid.txt "restore-pid"
+adb logcat -c || true
+adb shell am start -W -n ar.instinct.ar/.MainActivity --es yaw 0 > logs/launch-restore-second.txt 2>&1 || true
+sleep 9
+shot restore-after
+adb logcat -d -s InstinctAR | grep -E "window restore|arrangement restored" > logs/restore-after.txt 2>&1 || true
+need_nonempty logs/restore-after.txt "restore-after"
+need logs/restore-after.txt "arrangement restored windows=1" "the arrangement was not restored after the process was killed"
+restored_rect=$(grep -o "rect=window [a-z-]* [-0-9]*,[0-9-]*,[0-9-]*,[0-9-]*" logs/restore-after.txt | sed "s/rect=//" | tail -1)
+echo "restored: ${restored_rect:-none}" >> logs/restore-compare.txt
+if [ -z "$moved_rect" ] || [ "$moved_rect" != "$restored_rect" ]; then
+  echo "the window did not come back where it was: settled '${moved_rect:-none}', restored '${restored_rect:-none}'" >&2
+  exit 1
+fi
+need logs/restore-after.txt "room=beach" "the window came back in a different room"
+adb logcat -d -b crash > logs/crash-restore.txt 2>&1 || true
+adb shell am force-stop ar.instinct.ar
+
 # Persistence: add the first app in the picker, force stop, relaunch, and read the stored list.
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-addapps.txt 2>&1 || true
 sleep 5
@@ -966,7 +1016,7 @@ if [ "$tilt_fail" -ne 0 ]; then
   exit 1
 fi
 
-echo "== a tap on a leaned window's page lands on the page =="
+echo "== a tap on a focused window's page reaches the page =="
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
 # Two offline pages, so no network decides whether this passes: the first carries a big link, the
@@ -989,6 +1039,14 @@ tap_raw $((tapx + 90)) $((tapy + 60))
 sleep 3
 shot tilt-tap-after
 adb logcat -d -s InstinctWeb | grep "web state ready" > logs/tilt-tap.txt 2>&1 || true
+adb logcat -d -s InstinctTouch > logs/tilt-tap-touch.txt 2>&1 || true
+# The proof that the press reached the page is the page itself: the WebView followed the link and said
+# which page it landed on. Without this line the step showed a screenshot of a page and asserted
+# nothing, which is how the click-through half of the press rule stayed unproven for so long.
+need logs/tilt-tap.txt "tap-landed.html" "the press did not reach the page: the WebView never followed the link"
+# And it reached the page as a press on an already focused window, not as a press that raised the
+# window and stopped there.
+need_not logs/tilt-tap-touch.txt "window raise" "the press was consumed as a raise instead of reaching the page"
 adb logcat -d -b crash > logs/crash-tilt-tap.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 echo "== panel content: loading, error, retry, scroll, zoom, mute, seek =="
