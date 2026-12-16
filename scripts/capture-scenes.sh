@@ -102,17 +102,20 @@ sleep 5
 adb logcat -d -s InstinctAR | grep "environment selected" | tail -1 > logs/restore-room.txt 2>&1 || true
 need_nonempty logs/restore-room.txt "restore-room"
 # Then a window, opened from the action pill and moved by the handle inside its bottom edge, which is
-# where the dark chrome puts the drag strip (the light chrome puts it in the title bar).
+# where the dark chrome puts the drag strip (the light chrome puts it in the title bar). The drag is
+# straight up: a 500 wide window on a 576 wide frame can only be centred between x 250 and x 326, so a
+# sideways drag is clamped back on screen and the saved rectangle would not be the one that was asked
+# for.
 tap 420 570
 sleep 6
 adb logcat -d -s InstinctAR InstinctTouch | grep "window open" > logs/restore-open.txt 2>&1 || true
 need logs/restore-open.txt "window open" "the action pill opened no window to move"
-swipe 288 735 218 660 400
+swipe 288 735 288 660 400
 sleep 2
 shot restore-moved
-# The drag end line is written by the overlay, which logs on InstinctTouch, not on InstinctAR: reading
-# only the activity's tag is why this step found nothing on its first run while the window had moved.
-adb logcat -d -s InstinctAR InstinctTouch | grep "geometry settled" | tail -1 > logs/restore-moved.txt 2>&1 || true
+# The saved rectangle, not the drag-end rectangle: the drag end line is the painted box, which a leaned
+# window widens by the projection, and it cannot be compared with a restored model rectangle.
+adb logcat -d -s InstinctAR | grep "arrangement save" | tail -1 > logs/restore-moved.txt 2>&1 || true
 need_nonempty logs/restore-moved.txt "restore-moved"
 moved_rect=$(grep -o "rect=window [a-z-]* [-0-9]*,[0-9-]*,[0-9-]*,[0-9-]*" logs/restore-moved.txt | sed "s/rect=//" | tail -1)
 : > logs/restore-compare.txt

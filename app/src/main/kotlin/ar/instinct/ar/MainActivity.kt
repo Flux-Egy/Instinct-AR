@@ -995,6 +995,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun saveArrangement() {
         val windows = overlay.scene.desktop?.windows ?: emptyList()
         arrangement.saveWindows(windows, overlay.environment)
+        // The model rectangle, in the same form the restore line prints it: the drag-end line is the
+        // painted box, which a leaned window widens by the projection, so it cannot be compared to a
+        // restored rectangle directly.
+        windows.forEach { w ->
+            Log.i(
+                TAG,
+                "arrangement save ${w.id} rect=window ${w.id} ${w.left.toInt()},${w.top.toInt()}," +
+                    "${w.right.toInt()},${w.bottom.toInt()} room=${overlay.environment ?: "live camera"}"
+            )
+        }
     }
 
     private fun closeWindow(window: Window) {
