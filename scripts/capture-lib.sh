@@ -103,6 +103,13 @@ inject_gap() {
   sleep "$INJECT_GAP"
 }
 
+# A live launch restores the windows the last one left behind, which is the feature. A step that expects
+# a known screen has to start from a known workspace, so it drops the saved arrangement first.
+clear_arrangement() {
+  adb shell am force-stop ar.instinct.ar
+  adb shell run-as ar.instinct.ar rm -f /data/data/ar.instinct.ar/shared_prefs/arrangement.xml 2>/dev/null || true
+}
+
 # Is the app process up? A press that reaches nothing is one of three things: a lost input, a press the
 # app never had focus for, or an app that is not running at all. Only the last one has an empty pid.
 app_alive() {

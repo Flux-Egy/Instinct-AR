@@ -19,6 +19,7 @@ adb shell settings put global anr_show_background 0 || true
 
 echo "== plain launch, logcat capture =="
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch.txt 2>&1
 sleep 8
 echo "pid: $(adb shell pidof ar.instinct.ar || echo none)" | tee logs/pid.txt
@@ -40,6 +41,7 @@ done
 echo "== the action pill opens a window with a real page =="
 adb logcat -c || true
 adb shell am force-stop ar.instinct.ar
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-tap.txt 2>&1 || true
 sleep 8
 # This step used to tap (488, 224) and call it the browser tile. That point is empty space, and on this
@@ -61,6 +63,7 @@ adb logcat -d > logs/logcat-tap.txt 2>&1 || true
 # the launcher rather than on a page: without that the swipe proved nothing about paging.
 adb shell am force-stop ar.instinct.ar
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-swipe.txt 2>&1 || true
 sleep 8
 swipe_free 430 370 140 370 300
@@ -71,6 +74,7 @@ need logs/launcher-swipe.txt "page=1" "the swipe did not turn the launcher to th
 adb shell am force-stop ar.instinct.ar
 
 # Environment menu, then select the first slot.
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-env-menu.txt 2>&1 || true
 sleep 4
 tap 288 258
@@ -130,7 +134,8 @@ if [ -z "$moved_rect" ] || [ "$moved_rect" != "$restored_rect" ]; then
 fi
 need logs/restore-after.txt "room=beach" "the window came back in a different room"
 adb logcat -d -b crash > logs/crash-restore.txt 2>&1 || true
-adb shell am force-stop ar.instinct.ar
+# The saved workspace is what this step proved; the steps after it want a known screen, so it goes.
+clear_arrangement
 
 # Persistence: add the first app in the picker, force stop, relaunch, and read the stored list.
 adb shell am start -W -n ar.instinct.ar/.MainActivity --es scene addapps > logs/launch-addapps.txt 2>&1 || true
@@ -140,6 +145,7 @@ sleep 2
 adb shell run-as ar.instinct.ar cat /data/data/ar.instinct.ar/shared_prefs/instinct_ar_launcher.xml > logs/prefs-before-restart.txt 2>&1 || true
 adb shell am force-stop ar.instinct.ar
 sleep 1
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-after-restart.txt 2>&1 || true
 sleep 4
 shot launcher-after-restart
@@ -383,6 +389,7 @@ adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 adb shell pm revoke ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb shell cmd package set-permission-flags ar.instinct.ar android.permission.CAMERA user-set user-fixed 2>/dev/null || true
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-nocamera.txt 2>&1 || true
 sleep 7
 shot no-camera
@@ -399,6 +406,7 @@ adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-repeat.txt 2>&1 || true
 sleep 6
 for round in 1 2 3 4 5 6; do
@@ -437,6 +445,7 @@ adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-1.txt 2>&1 || true
 sleep 6
 tap 420 570
@@ -448,6 +457,7 @@ first=$(grep -o "window open win-browser [0-9]*x[0-9]* at [0-9]*,[0-9]*" logs/pe
 adb shell am force-stop ar.instinct.ar
 sleep 1
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-persist-2.txt 2>&1 || true
 sleep 6
 tap 420 570
@@ -689,6 +699,7 @@ adb shell am force-stop ar.instinct.ar
 adb shell pm clear ar.instinct.ar >/dev/null 2>&1 || true
 adb shell pm grant ar.instinct.ar android.permission.CAMERA 2>/dev/null || true
 adb logcat -c || true
+clear_arrangement
 adb shell am start -W -n ar.instinct.ar/.MainActivity > logs/launch-camera.txt 2>&1 || true
 sleep 4
 shot camera-early

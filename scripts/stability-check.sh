@@ -27,6 +27,8 @@ BASELINE_ROOM_JANKY=${BASELINE_ROOM_JANKY:-85}
 BASELINE_ROOM_P95=${BASELINE_ROOM_P95:-35}
 BASELINE_PANEL_JANKY=${BASELINE_PANEL_JANKY:-85}
 BASELINE_PANEL_P95=${BASELINE_PANEL_P95:-210}
+BASELINE_ROOM_P90=${BASELINE_ROOM_P90:-42}
+BASELINE_PANEL_P90=${BASELINE_PANEL_P90:-85}
 COLD_START_FACTOR=${COLD_START_FACTOR:-1.4}
 COLD_START_SLACK_MS=${COLD_START_SLACK_MS:-300}
 JANKY_SLACK_PCT=${JANKY_SLACK_PCT:-10}
@@ -63,21 +65,25 @@ over_baseline() { # measured baseline factor slack
 # so the number sits near 90 % and its run-to-run spread on this emulator (82.28 % and 90.29 % for the
 # same code on two runs) is wider than the gap it would need to detect. A tripwire inside its own
 # noise is worse than no tripwire: it turns ordinary variance into a red run and teaches everyone to
-# ignore the gate. Frame time at the 95th percentile is the metric that still separates a regression
-# from noise, and that one is gated.
+# ignore the gate.
+#
+# The gated metric is the 90th percentile, not the 95th. On about a hundred frames the 95th percentile
+# is decided by five or six frames, and on this emulator two of those are the page's first paint after
+# a resize: the same build measured 200 ms and 350 ms at p95 on consecutive runs while its p90 moved
+# from 85 ms to 81 ms. The 95th percentile is still printed, as a number, next to the p90.
 check_janky() { # measured baseline label
   [ -z "$1" ] && return
   note "$3: janky frames ${1}% (baseline ${2}%, recorded only)"
 }
 
-check_p95() { # measured baseline label
+check_p90() { # measured baseline label
   [ -z "$1" ] && return
   local limit
   limit=$(awk -v b="$2" -v f="$P95_FACTOR" -v s="$P95_SLACK_MS" 'BEGIN { printf "%.0f", b * f + s }')
   if awk -v m="$1" -v l="$limit" 'BEGIN { exit !(m > l) }'; then
-    fail "$3: 95th percentile frame ${1}ms is past the baseline ${2}ms times ${P95_FACTOR} plus ${P95_SLACK_MS}ms (limit ${limit}ms)"
+    fail "$3: 90th percentile frame ${1}ms is past the baseline ${2}ms times ${P95_FACTOR} plus ${P95_SLACK_MS}ms (limit ${limit}ms)"
   else
-    note "$3: 95th percentile ${1}ms (baseline ${2}ms, limit ${limit}ms)"
+    note "$3: 90th percentile ${1}ms (baseline ${2}ms, limit ${limit}ms)"
   fi
 }
 
@@ -128,6 +134,7 @@ crash_free "startup"
 
 echo "== frame budget: a room behind the launcher, swiped three times =="
 adb shell am force-stop "$PKG"
+adb shell run-as "$PKG" rm -f /data/data/ar.instinct.ar/shared_prefs/arrangement.xml > /dev/null 2>&1 || true
 adb logcat -c || true
 adb shell am start -W -n "$ACT" --es scene launcher --es env beach > logs/stability-launch-jank.txt 2>&1 || true
 sleep 6
@@ -142,8 +149,9 @@ adb shell dumpsys gfxinfo "$PKG" > logs/stability-gfxinfo-room.txt 2>&1 || true
 adb exec-out screencap -p > screenshots/stability-room.png || true
 room_frames=$(number 'Total frames rendered' logs/stability-gfxinfo-room.txt)
 room_janky=$(grep -m1 'Janky frames:' logs/stability-gfxinfo-room.txt | sed -E 's/.*\(([0-9.]+)%.*/\1/')
+room_p90=$(number '90th percentile' logs/stability-gfxinfo-room.txt)
 room_p95=$(number '95th percentile' logs/stability-gfxinfo-room.txt)
-note "room frames: ${room_frames} janky: ${room_janky}% p95: ${room_p95}ms"
+note "room frames: ${room_frames} janky: ${room_janky}% p90: ${room_p90}ms p95: ${room_p95}ms"
 alive "after room swipes"
 crash_free "room"
 
@@ -175,15 +183,16 @@ sleep 2
 adb shell dumpsys gfxinfo "$PKG" > logs/stability-gfxinfo-panel.txt 2>&1 || true
 panel_frames=$(number 'Total frames rendered' logs/stability-gfxinfo-panel.txt)
 panel_janky=$(grep -m1 'Janky frames:' logs/stability-gfxinfo-panel.txt | sed -E 's/.*\(([0-9.]+)%.*/\1/')
+panel_p90=$(number '90th percentile' logs/stability-gfxinfo-panel.txt)
 panel_p95=$(number '95th percentile' logs/stability-gfxinfo-panel.txt)
-note "panel frames: ${panel_frames} janky: ${panel_janky}% p95: ${panel_p95}ms"
+note "panel frames: ${panel_frames} janky: ${panel_janky}% p90: ${panel_p90}ms p95: ${panel_p95}ms"
 alive "after panel gestures"
 crash_free "panel"
 
 check_janky "$room_janky" "$BASELINE_ROOM_JANKY" "room"
 check_janky "$panel_janky" "$BASELINE_PANEL_JANKY" "panel"
-check_p95 "$room_p95" "$BASELINE_ROOM_P95" "room"
-check_p95 "$panel_p95" "$BASELINE_PANEL_P95" "panel"
+check_p90 "$room_p90" "$BASELINE_ROOM_P90" "room"
+check_p90 "$panel_p90" "$BASELINE_PANEL_P90" "panel"
 # A scene that barely drew cannot say much about frame time; say so instead of trusting a percentage
 # worked out from a handful of frames.
 for counted in "room:$room_frames" "panel:$panel_frames"; do

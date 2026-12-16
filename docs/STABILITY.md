@@ -12,8 +12,8 @@ scene captures, after them and before the signed stable build is checked.
 | Measurement | How | Budget |
 | --- | --- | --- |
 | Cold start | `am start -W` three times from a force-stopped process, median of `TotalTime` | baseline times 1.4 plus 300 ms |
-| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | baseline times 1.5 plus 30 ms at the 95th percentile |
-| Frame budget, panel | panel opened, dragged, resized and closed, then `dumpsys gfxinfo` | same |
+| Frame budget, room | launcher over an environment panorama, six swipes, then `dumpsys gfxinfo` | baseline times 1.5 plus 30 ms at the 90th percentile |
+| Frame budget, panel | window opened, dragged, resized and closed, measured from after its page loads, then `dumpsys gfxinfo` | same |
 | Memory | `dumpsys meminfo` at the first and sixth open and close round | +12000 kB |
 | Background | video panel playing, home, then back to the app | the clip pauses and resumes, the process never restarts |
 | Low memory | `am send-trim-memory` RUNNING_LOW then COMPLETE, then keep using the interface | the trim is handled, the process stays up |
@@ -28,9 +28,13 @@ Two different things are being written down, and they must not be confused.
 - **Absolute, for a phone:** none yet. Every number below comes from software rendering on a shared
   virtual device. It is not a phone number and nothing in the app may be described from it.
 - **Recorded baseline, for the gate:** `scripts/stability-baseline.env` holds cold start, janky
-  percentage and 95th percentile for both scenarios, measured on this emulator in run 49514221642.
+  percentage and 90th and 95th percentiles for both scenarios, measured on this emulator. The gated
+  number is the 90th percentile; the 95th is printed beside it and not gated, because on about a
+  hundred frames it is decided by five or six frames and two of those are a page's first paint after
+  a resize. The same build measured a panel p95 of 200 ms on run 49656958239 and 350 ms on run
+  49684281626 while its p90 moved from 85 ms to 81 ms.
   The gate fails when a run moves past that baseline by more than its tolerance (cold start times
-  1.4 plus 300 ms, 95th percentile times 1.5 plus 30 ms). The janky percentage is recorded but not
+  1.4 plus 300 ms, 90th percentile times 1.5 plus 30 ms). The janky percentage is recorded but not
   gated: on software rendering nearly every frame is over 16 ms, so the number sits near 90 % and
   its spread between two runs of the same code was eight points, wider than anything it would need
   to detect. A tripwire inside its own noise teaches everyone to ignore the gate. Updating the file is
